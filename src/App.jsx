@@ -6,15 +6,22 @@ import WorkspacePage from './pages/WorkspacePage'
 import './App.css'
 
 function AppInner() {
-  const { user } = useAuth()
+  const { user, authLoading } = useAuth()
   const [page, setPage] = useState(() => localStorage.getItem('nf_page') || 'dashboard')
+  const isAdminRoute = window.location.pathname.startsWith('/admin')
 
   useEffect(() => {
     localStorage.setItem('nf_page', page)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [page])
 
-  if (!user) return <Login />
+  useEffect(() => {
+    if (authLoading) return
+    if (user && !isAdminRoute) window.history.replaceState({}, '', '/admin')
+  }, [authLoading, isAdminRoute, user])
+
+  if (authLoading) return <div className="app-loading">Chargement de votre espace…</div>
+  if (!user) return <Login initialMode={isAdminRoute ? 'login' : null} />
 
   return (
     <Layout page={page} onNavigate={setPage}>

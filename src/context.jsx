@@ -1,60 +1,103 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { supabase } from './supabaseClient'
 
 const AuthContext = createContext(null)
 const AppContext = createContext(null)
 
-const DEMO_USERS = [
-  {
-    id: 'u-1', email: 'direction@novaforma.fr', password: 'Demo2026!', name: 'Maya Laurent',
-    role: 'Super administratrice', avatar: 'ML', color: '#6d5dfc', organization: 'NovaForma',
-  },
-  {
-    id: 'u-2', email: 'formateur@novaforma.fr', password: 'Demo2026!', name: 'Thomas Bernard',
-    role: 'Formateur', avatar: 'TB', color: '#ff7a59', organization: 'NovaForma',
-  },
-]
-
-function safeRead(key, fallback) {
-  try {
-    const value = localStorage.getItem(key)
-    return value ? JSON.parse(value) : fallback
-  } catch {
-    return fallback
-  }
-}
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => safeRead('nf_user', null))
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
 
-  const persistUser = useCallback((nextUser) => {
-    setUser(nextUser)
-    if (nextUser) localStorage.setItem('nf_user', JSON.stringify(nextUser))
-    else localStorage.removeItem('nf_user')
+  const hydrateUser = useCallback(async (authUser) => {
+    if (!authUser) {
+      setUser(null)
+      return
+    }
+
+    const [{ data: profile }, { data: membership }] = await Promise.all([
+      supabase.from('profiles').select('full_name').eq('id', authUser.id).maybeSingle(),
+      supabase
+        .from('organization_members')
+        .select('organization_id, role, organizations(name)')
+        .eq('user_id', authUser.id)
+        .limit(1)
+        .maybeSingle(),
+    ])
+
+    const name = profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Utilisateur'
+    const initials = name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
+
+    setUser({
+      id: authUser.id,
+      email: authUser.email,
+      name,
+      avatar: initials || 'NF',
+      color: '#6d5dfc',
+      organizationId: membership?.organization_id || null,
+      organization: membership?.organizations?.name || authUser.user_metadata?.organization_name || 'Mon organisme',
+      role: membership?.role || 'owner',
+    })
   }, [])
 
-  const login = useCallback((email, password) => {
-    const found = DEMO_USERS.find(
-      (candidate) => candidate.email.toLowerCase() === email.trim().toLowerCase() && candidate.password === password,
-    )
-    if (!found) return { success: false, error: 'Adresse e-mail ou mot de passe incorrect.' }
-    const { password: _password, ...sessionUser } = found
-    persistUser(sessionUser)
-    return { success: true }
-  }, [persistUser])
+  useEffect(() => {
+    let mounted = true
 
-  const register = useCallback(({ name, email, organization }) => {
-    const initials = name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
-    persistUser({
-      id: `u-${Date.now()}`, name, email, organization, role: 'Super administrateur',
-      avatar: initials || 'NF', color: '#6d5dfc',
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return
+      await hydrateUser(data.session?.user || null)
+      if (mounted) setAuthLoading(false)
     })
-    return { success: true }
-  }, [persistUser])
 
-  const logout = useCallback(() => persistUser(null), [persistUser])
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setTimeout(async () => {
+        if (!mounted) return
+        await hydrateUser(session?.user || null)
+        if (mounted) setAuthLoading(false)
+      }, 0)
+    })
+
+    return () => {
+      mounted = false
+      listener.subscription.unsubscribe()
+    }
+  }, [hydrateUser])
+
+  const login = useCallback(async (email, password) => {
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+    if (error) return { success: false, error: 'Adresse e-mail ou mot de passe incorrect.' }
+    return { success: true }
+  }, [])
+
+  const register = useCallback(async ({ name, email, organization, password }) => {
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        emailRedirectTo: window.location.origin,
+        data: { full_name: name.trim(), organization_name: organization.trim() },
+      },
+    })
+
+    if (error) return { success: false, error: error.message }
+    return { success: true, requiresConfirmation: !data.session }
+  }, [])
+
+  const resetPassword = useCallback(async (email) => {
+    if (!email?.trim()) return { success: false, error: 'Saisissez votre adresse e-mail.' }
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    })
+    return error ? { success: false, error: error.message } : { success: true }
+  }, [])
+
+  const logout = useCallback(async () => {
+    await supabase.auth.signOut()
+    setUser(null)
+    window.history.replaceState({}, '', '/')
+  }, [])
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout }}>
+    <AuthContext.Provider value={{ user, authLoading, login, register, resetPassword, logout }}>
       {children}
     </AuthContext.Provider>
   )
@@ -115,38 +158,193 @@ const INITIAL_DATA = {
   ],
 }
 
+const EMPTY_DATA = {
+  learners: [], companies: [], opportunities: [], programs: [], sessions: [], invoices: [], alerts: [], audit: [],
+}
+
+const omit = (record, keys) => Object.fromEntries(
+  Object.entries(record).filter(([key, value]) => !keys.includes(key) && value !== undefined),
+)
+
+const DATA_SOURCES = {
+  learners: {
+    table: 'contacts',
+    toDatabase: (record) => omit(record, ['id']),
+    fromDatabase: (row) => row,
+  },
+  companies: {
+    table: 'companies',
+    toDatabase: (record) => omit(record, ['id']),
+    fromDatabase: (row) => row,
+  },
+  opportunities: {
+    table: 'opportunities',
+    toDatabase: (record) => ({
+      ...omit(record, ['id', 'owner', 'next']),
+      owner_name: record.owner,
+      next_action: record.next,
+    }),
+    fromDatabase: (row) => ({ ...row, owner: row.owner_name, next: row.next_action }),
+  },
+  programs: {
+    table: 'programs',
+    toDatabase: (record) => omit(record, ['id']),
+    fromDatabase: (row) => row,
+  },
+  sessions: {
+    table: 'sessions',
+    toDatabase: (record) => ({
+      ...omit(record, ['id', 'start', 'end']),
+      start_date: record.start,
+      end_date: record.end,
+    }),
+    fromDatabase: (row) => ({ ...row, start: row.start_date, end: row.end_date }),
+  },
+  invoices: {
+    table: 'invoices',
+    idColumn: 'reference',
+    toDatabase: (record) => ({
+      ...omit(record, ['id', 'due']),
+      reference: record.id,
+      due_date: record.due,
+    }),
+    fromDatabase: (row) => ({ ...row, id: row.reference, due: row.due_date, databaseId: row.id }),
+  },
+  alerts: {
+    table: 'alerts',
+    toDatabase: (record) => omit(record, ['id']),
+    fromDatabase: (row) => row,
+  },
+  audit: {
+    table: 'audit_entries',
+    toDatabase: (record) => ({
+      ...omit(record, ['id', 'at']),
+      occurred_at: record.at,
+    }),
+    fromDatabase: (row) => ({ ...row, at: row.occurred_at?.replace('T', ' ').slice(0, 16) }),
+  },
+}
+
 export function AppProvider({ children }) {
-  const [data, setData] = useState(() => safeRead('nf_workspace_data', INITIAL_DATA))
+  const { user } = useAuth()
+  const [data, setData] = useState(EMPTY_DATA)
+  const [dataLoading, setDataLoading] = useState(false)
+  const [dataError, setDataError] = useState('')
 
-  const commit = useCallback((updater) => {
-    setData((current) => {
-      const next = typeof updater === 'function' ? updater(current) : updater
-      localStorage.setItem('nf_workspace_data', JSON.stringify(next))
-      return next
+  const loadData = useCallback(async () => {
+    if (!user?.organizationId) {
+      setData(EMPTY_DATA)
+      return
+    }
+
+    setDataLoading(true)
+    setDataError('')
+
+    const collections = Object.entries(DATA_SOURCES)
+    const results = await Promise.all(collections.map(async ([collection, source]) => {
+      const { data: rows, error } = await supabase
+        .from(source.table)
+        .select('*')
+        .eq('organization_id', user.organizationId)
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      return [collection, (rows || []).map(source.fromDatabase)]
+    }))
+
+    setData(Object.fromEntries(results))
+    setDataLoading(false)
+  }, [user])
+
+  useEffect(() => {
+    loadData().catch((error) => {
+      console.error(error)
+      setDataError('Impossible de charger les données de votre organisme.')
+      setDataLoading(false)
     })
-  }, [])
+  }, [loadData])
 
-  const addRecord = useCallback((collection, record) => {
-    const created = { ...record, id: `${collection.slice(0, 2)}-${Date.now()}` }
-    commit((current) => ({ ...current, [collection]: [created, ...current[collection]] }))
+  const addRecord = useCallback(async (collection, record) => {
+    const source = DATA_SOURCES[collection]
+    if (!source || !user?.organizationId) return null
+
+    const optimisticId = record.id || crypto.randomUUID()
+    const optimistic = { ...record, id: optimisticId }
+    setData((current) => ({ ...current, [collection]: [optimistic, ...current[collection]] }))
+
+    const payload = { ...source.toDatabase(record), organization_id: user.organizationId }
+    const { data: inserted, error } = await supabase.from(source.table).insert(payload).select().single()
+
+    if (error) {
+      setData((current) => ({
+        ...current,
+        [collection]: current[collection].filter((item) => item.id !== optimisticId),
+      }))
+      setDataError(error.message)
+      return null
+    }
+
+    const created = source.fromDatabase(inserted)
+    setData((current) => ({
+      ...current,
+      [collection]: current[collection].map((item) => item.id === optimisticId ? created : item),
+    }))
     return created
-  }, [commit])
+  }, [user])
 
-  const updateRecord = useCallback((collection, id, updates) => {
-    commit((current) => ({
+  const updateRecord = useCallback(async (collection, id, updates) => {
+    const source = DATA_SOURCES[collection]
+    if (!source || !user?.organizationId) return
+
+    const previous = data[collection]
+    setData((current) => ({
       ...current,
       [collection]: current[collection].map((item) => item.id === id ? { ...item, ...updates } : item),
     }))
-  }, [commit])
 
-  const deleteRecord = useCallback((collection, id) => {
-    commit((current) => ({
+    const databaseUpdates = source.toDatabase(updates)
+    const idColumn = source.idColumn || 'id'
+    const { error } = await supabase
+      .from(source.table)
+      .update(databaseUpdates)
+      .eq(idColumn, id)
+      .eq('organization_id', user.organizationId)
+
+    if (error) {
+      setData((current) => ({ ...current, [collection]: previous }))
+      setDataError(error.message)
+    }
+  }, [data, user])
+
+  const deleteRecord = useCallback(async (collection, id) => {
+    const source = DATA_SOURCES[collection]
+    if (!source || !user?.organizationId) return
+
+    const previous = data[collection]
+    setData((current) => ({
       ...current,
       [collection]: current[collection].filter((item) => item.id !== id),
     }))
-  }, [commit])
 
-  const resetDemo = useCallback(() => commit(INITIAL_DATA), [commit])
+    const idColumn = source.idColumn || 'id'
+    const { error } = await supabase
+      .from(source.table)
+      .delete()
+      .eq(idColumn, id)
+      .eq('organization_id', user.organizationId)
+
+    if (error) {
+      setData((current) => ({ ...current, [collection]: previous }))
+      setDataError(error.message)
+    }
+  }, [data, user])
+
+  const resetDemo = useCallback(async () => {
+    if (Object.values(data).some((items) => items.length > 0)) return
+    for (const [collection, records] of Object.entries(INITIAL_DATA)) {
+      await Promise.all(records.map((record) => addRecord(collection, record)))
+    }
+  }, [addRecord, data])
 
   const stats = useMemo(() => ({
     activeLearners: data.learners.filter((learner) => learner.status === 'Actif').length,
@@ -158,7 +356,7 @@ export function AppProvider({ children }) {
   }), [data])
 
   return (
-    <AppContext.Provider value={{ ...data, stats, addRecord, updateRecord, deleteRecord, resetDemo }}>
+    <AppContext.Provider value={{ ...data, stats, dataLoading, dataError, addRecord, updateRecord, deleteRecord, resetDemo, reloadData: loadData }}>
       {children}
     </AppContext.Provider>
   )

@@ -17,13 +17,14 @@ const MODULES = [
   { icon: Building2, title: 'Administration', text: 'Rôles, organismes, intégrations et apparence.', color: '#8f9aab' },
 ]
 
-export default function Login() {
-  const { login, register } = useAuth()
+export default function Login({ initialMode = null }) {
+  const { login, register, resetPassword } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
-  const [mode, setMode] = useState(null)
+  const [mode, setMode] = useState(initialMode)
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [loginForm, setLoginForm] = useState({ email: '', password: '' })
   const [signupForm, setSignupForm] = useState({ name: '', email: '', organization: '', password: '' })
 
@@ -31,19 +32,15 @@ export default function Login() {
     setMode(nextMode)
     setMenuOpen(false)
     setError('')
-  }
-
-  const fillDemo = () => {
-    setLoginForm({ email: 'direction@novaforma.fr', password: 'Demo2026!' })
-    setError('')
+    setNotice('')
   }
 
   const submitLogin = async (event) => {
     event.preventDefault()
     setLoading(true)
     setError('')
-    await new Promise((resolve) => setTimeout(resolve, 450))
-    const result = login(loginForm.email, loginForm.password)
+    setNotice('')
+    const result = await login(loginForm.email, loginForm.password)
     if (!result.success) setError(result.error)
     setLoading(false)
   }
@@ -52,9 +49,23 @@ export default function Login() {
     event.preventDefault()
     setLoading(true)
     setError('')
-    await new Promise((resolve) => setTimeout(resolve, 450))
-    register(signupForm)
+    setNotice('')
+    const result = await register(signupForm)
+    if (!result.success) setError(result.error)
+    else if (result.requiresConfirmation) {
+      setNotice('Votre espace est créé. Consultez votre e-mail pour confirmer votre adresse.')
+      setMode('login')
+      setLoginForm((current) => ({ ...current, email: signupForm.email }))
+    }
     setLoading(false)
+  }
+
+  const submitResetPassword = async () => {
+    setError('')
+    setNotice('')
+    const result = await resetPassword(loginForm.email)
+    if (!result.success) setError(result.error)
+    else setNotice('Un lien de réinitialisation vient de vous être envoyé.')
   }
 
   return (
@@ -161,15 +172,17 @@ export default function Login() {
 
             {mode === 'login' ? (
               <form onSubmit={submitLogin}>
-                <button type="button" className="demo-access" onClick={fillDemo}><Sparkles size={16} /><span><b>Utiliser le compte de démonstration</b><small>direction@novaforma.fr</small></span></button>
                 {error && <div className="auth-error">{error}</div>}
+                {notice && <div className="auth-success">{notice}</div>}
                 <label>Adresse e-mail<div className="auth-input"><Mail size={16} /><input type="email" value={loginForm.email} onChange={(event) => setLoginForm({ ...loginForm, email: event.target.value })} placeholder="vous@organisme.fr" required /></div></label>
                 <label>Mot de passe<div className="auth-input"><LockKeyhole size={16} /><input type={showPassword ? 'text' : 'password'} value={loginForm.password} onChange={(event) => setLoginForm({ ...loginForm, password: event.target.value })} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
                 <button className="btn btn-primary auth-submit" disabled={loading}>{loading ? 'Connexion…' : 'Se connecter'} <ArrowRight size={16} /></button>
+                <button type="button" className="auth-switch" onClick={submitResetPassword}>Mot de passe oublié ?</button>
                 <button type="button" className="auth-switch" onClick={() => openModal('signup')}>Pas encore de compte ? Créer mon espace</button>
               </form>
             ) : (
               <form onSubmit={submitSignup}>
+                {error && <div className="auth-error">{error}</div>}
                 <label>Nom complet<input className="form-input" value={signupForm.name} onChange={(event) => setSignupForm({ ...signupForm, name: event.target.value })} required /></label>
                 <label>Organisme<input className="form-input" value={signupForm.organization} onChange={(event) => setSignupForm({ ...signupForm, organization: event.target.value })} required /></label>
                 <label>Adresse e-mail<input className="form-input" type="email" value={signupForm.email} onChange={(event) => setSignupForm({ ...signupForm, email: event.target.value })} required /></label>
