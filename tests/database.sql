@@ -19,6 +19,13 @@ insert into auth.users(id,email) values
   ('10000000-0000-0000-0000-000000000001','admin-one@example.invalid'),
   ('10000000-0000-0000-0000-000000000002','admin-two@example.invalid'),
   ('10000000-0000-0000-0000-000000000003','learner@example.invalid');
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.approve_account_request('10000000-0000-0000-0000-000000000002');
+do $$ begin
+  assert (select is_platform_admin from public.profiles where id='10000000-0000-0000-0000-000000000001'), 'First account was not bootstrapped as platform administrator';
+  assert (select status='approved' from public.account_requests where id='10000000-0000-0000-0000-000000000002'), 'Account approval did not update the request';
+  assert (select count(*) from public.organization_members where user_id='10000000-0000-0000-0000-000000000002')=1, 'Account approval did not provision an organization';
+end $$;
 select organization_id as org1 from public.organization_members where user_id='10000000-0000-0000-0000-000000000001' \gset
 select organization_id as org2 from public.organization_members where user_id='10000000-0000-0000-0000-000000000002' \gset
 select set_config('test.org1', :'org1', false),set_config('test.org2', :'org2', false);
@@ -86,6 +93,9 @@ do $$ begin assert (select count(*) from public.alerts where source_key like 'qu
 -- Learners must not read or mutate the new administrator modules.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
 do $$ begin assert (select count(*) from public.rooms)=0, 'Learner read admin rooms'; end $$;
+do $$ begin assert (select count(*) from public.account_requests)=1, 'Learner read another account request'; end $$;
+select test.expect_error('select public.approve_account_request(''10000000-0000-0000-0000-000000000003'')','administrateur de plateforme');
+select test.expect_error('update public.profiles set is_platform_admin=true where id=''10000000-0000-0000-0000-000000000003''','permission denied');
 select test.expect_error(format('insert into public.rooms(organization_id,name) values(%L,%L)',current_setting('test.org1'),'Forbidden learner'),'row-level security');
 reset role;
 select 'Database business and RLS checks passed' as result;

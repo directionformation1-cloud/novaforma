@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
       return
     }
     const [{ data: profile }, { data: membership }] = await Promise.all([
-      supabase.from('profiles').select('full_name').eq('id', authUser.id).maybeSingle(),
+      supabase.from('profiles').select('full_name, is_platform_admin').eq('id', authUser.id).maybeSingle(),
       supabase.from('organization_members').select('organization_id, role, organizations(name)').eq('user_id', authUser.id).limit(1).maybeSingle(),
     ])
     const name = profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Utilisateur'
@@ -32,6 +32,7 @@ export function AuthProvider({ children }) {
       organization: membership?.organizations?.name || 'Mon organisme',
       role,
       isAdmin: ADMIN_ROLES.has(role),
+      isPlatformAdmin: Boolean(profile?.is_platform_admin),
     })
   }, [])
 
@@ -60,9 +61,29 @@ export function AuthProvider({ children }) {
     if (error) return { success: false, error: 'Adresse e-mail ou mot de passe incorrect.' }
     const { data: membership } = await supabase.from('organization_members').select('role').eq('user_id', data.user.id).limit(1).maybeSingle()
     if (!ADMIN_ROLES.has(membership?.role)) {
+      const { data: request } = await supabase.from('account_requests').select('status, rejection_reason').eq('id', data.user.id).maybeSingle()
       await supabase.auth.signOut()
-      return { success: false, error: 'Accès refusé. Cet espace est réservé aux administrateurs.' }
+      if (request?.status === 'pending') return { success: false, error: 'Votre demande est encore en attente de validation par un administrateur.' }
+      if (request?.status === 'rejected') return { success: false, error: request.rejection_reason ? `Votre demande a été refusée : ${request.rejection_reason}` : 'Votre demande de compte a été refusée.' }
+      return { success: false, error: 'Votre compte ne dispose pas encore d’un accès actif.' }
     }
+    return { success: true }
+  }, [])
+
+  const signup = useCallback(async ({ email, password, fullName, organizationName, phone }) => {
+    const { error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        data: {
+          full_name: fullName.trim(),
+          organization_name: organizationName.trim(),
+          phone: phone.trim(),
+        },
+      },
+    })
+    if (error) return { success: false, error: error.message }
+    await supabase.auth.signOut()
     return { success: true }
   }, [])
 
@@ -78,7 +99,7 @@ export function AuthProvider({ children }) {
     window.history.replaceState({}, '', '/')
   }, [])
 
-  return <AuthContext.Provider value={{ user, authLoading, login, resetPassword, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, authLoading, login, signup, resetPassword, logout }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

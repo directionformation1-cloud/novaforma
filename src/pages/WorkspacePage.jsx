@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp, useAuth } from '../context'
+import { supabase } from '../supabaseClient'
 import { STEP_BY_KEY, STEP_DEFINITIONS } from '../workflow'
 import OperationsPage from './OperationsPage'
 import SuitePage, { SUITE_PAGES } from './SuitePage'
@@ -7,7 +8,7 @@ import {
   AlertTriangle, ArrowRight, Building2, CalendarClock, Check,
   CheckCircle2, ChevronRight, CircleDashed, Download, ExternalLink,
   FileCheck2, FileText, Filter, FolderOpen, Mail, MoreHorizontal,
-  Plus, Search, ShieldCheck, Upload, UserRoundCog, X,
+  Plus, RefreshCw, Search, ShieldCheck, Upload, UserCheck, UserRoundCog, UserX, X,
 } from 'lucide-react'
 
 const shortDate = (value) => value ? new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(value)) : 'À planifier'
@@ -18,6 +19,7 @@ const PAGE_META = {
   deadlines: ['Échéances', 'Les actions et renouvellements à anticiper.'],
   documents: ['Documents', 'Toutes les pièces du centre actif, classées par démarche.'],
   audit: ["Journal d’activité", 'Historique des actions réalisées par l’administration.'],
+  'account-requests': ['Demandes de comptes', 'Acceptez ou refusez les nouveaux accès à la plateforme.'],
   settings: ['Paramètres', 'Configurez le cabinet et les préférences administrateur.'],
 }
 
@@ -27,7 +29,7 @@ function PageHeader({ page, title, subtitle, action, secondary }) {
 }
 
 function Status({ children }) {
-  const tone = children === 'Terminé' || children === 'Validé' ? 'success' : children === 'En cours' || children === 'À vérifier' ? 'warning' : children === 'Bloqué' || children === 'Important' ? 'danger' : 'muted'
+  const tone = children === 'Terminé' || children === 'Validé' ? 'success' : children === 'En cours' || children === 'À vérifier' ? 'warning' : children === 'Bloqué' || children === 'Important' || children === 'Refusé' ? 'danger' : 'muted'
   return <span className={`status-pill ${tone}`}>{children}</span>
 }
 
@@ -158,6 +160,68 @@ function AuditPage() {
   </div>
 }
 
+function AccountRequestsPage() {
+  const { user } = useAuth()
+  const [requests, setRequests] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState('')
+  const [error, setError] = useState('')
+  const [rejecting, setRejecting] = useState(null)
+  const [reason, setReason] = useState('')
+
+  const loadRequests = async () => {
+    setLoading(true)
+    setError('')
+    const { data, error: loadError } = await supabase
+      .from('account_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
+    if (loadError) setError(loadError.message)
+    else setRequests(data || [])
+    setLoading(false)
+  }
+
+  useEffect(() => { loadRequests() }, [])
+
+  const approve = async (request) => {
+    setBusyId(request.id)
+    setError('')
+    const { error: approvalError } = await supabase.rpc('approve_account_request', { p_request_id: request.id })
+    if (approvalError) setError(approvalError.message)
+    else await loadRequests()
+    setBusyId('')
+  }
+
+  const reject = async (event) => {
+    event.preventDefault()
+    setBusyId(rejecting.id)
+    setError('')
+    const { error: rejectionError } = await supabase.rpc('reject_account_request', { p_request_id: rejecting.id, p_reason: reason.trim() || null })
+    if (rejectionError) setError(rejectionError.message)
+    else {
+      setRejecting(null)
+      setReason('')
+      await loadRequests()
+    }
+    setBusyId('')
+  }
+
+  if (!user?.isPlatformAdmin) return <div className="empty-state"><ShieldCheck size={28} /><h2>Accès réservé</h2><p>Seul un administrateur de la plateforme peut traiter les demandes de comptes.</p></div>
+
+  const pending = requests.filter((request) => request.status === 'pending')
+  const handled = requests.filter((request) => request.status !== 'pending')
+  return <div className="workspace-page">
+    <PageHeader page="account-requests" action={<button className="btn btn-secondary" onClick={loadRequests} disabled={loading}><RefreshCw size={16} /> Actualiser</button>} />
+    {error && <div className="auth-error">{error}</div>}
+    <div className="account-request-summary"><article><strong>{pending.length}</strong><span>en attente</span></article><article><strong>{handled.filter((request) => request.status === 'approved').length}</strong><span>acceptées</span></article><article><strong>{handled.filter((request) => request.status === 'rejected').length}</strong><span>refusées</span></article></div>
+    <section className="workspace-card account-requests-panel"><div className="card-title"><div><span>À TRAITER</span><h2>Nouvelles demandes</h2></div></div>
+      {loading ? <p>Chargement des demandes…</p> : pending.length ? <div className="account-request-list">{pending.map((request) => <article key={request.id}><span className="center-monogram">{request.full_name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><div><h3>{request.full_name}</h3><p>{request.organization_name}</p><small>{request.email}{request.phone ? ` · ${request.phone}` : ''} · demandée le {shortDate(request.created_at)}</small></div><div className="account-request-actions"><button className="btn btn-secondary btn-sm" disabled={Boolean(busyId)} onClick={() => { setRejecting(request); setReason('') }}><UserX size={15} /> Refuser</button><button className="btn btn-primary btn-sm" disabled={Boolean(busyId)} onClick={() => approve(request)}><UserCheck size={15} /> {busyId === request.id ? 'Validation…' : 'Accepter'}</button></div></article>)}</div> : <div className="mini-empty"><UserCheck size={20} /><span>Aucune demande en attente.</span></div>}
+    </section>
+    <section className="workspace-card"><div className="card-title"><div><span>HISTORIQUE</span><h2>Demandes traitées</h2></div></div><div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Demandeur</th><th>Organisme</th><th>Décision</th><th>Date</th></tr></thead><tbody>{handled.map((request) => <tr key={request.id}><td><strong>{request.full_name}</strong><br /><small>{request.email}</small></td><td>{request.organization_name}</td><td><Status>{request.status === 'approved' ? 'Validé' : 'Refusé'}</Status>{request.rejection_reason && <small className="request-reason">{request.rejection_reason}</small>}</td><td>{shortDate(request.reviewed_at)}</td></tr>)}</tbody></table></div>{!handled.length && <p>Aucune demande traitée pour le moment.</p>}</section>
+    {rejecting && <Modal title="Refuser la demande" subtitle={`${rejecting.full_name} · ${rejecting.organization_name}`} onClose={() => setRejecting(null)}><form className="workspace-form" onSubmit={reject}><Field label="Motif du refus (facultatif)"><textarea className="form-input request-reason-input" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Expliquez brièvement la décision au demandeur." /></Field><div className="form-actions"><button type="button" className="btn btn-secondary" onClick={() => setRejecting(null)}>Annuler</button><button className="btn btn-primary" disabled={Boolean(busyId)}>Confirmer le refus</button></div></form></Modal>}
+  </div>
+}
+
 function SettingsPage() {
   const { user } = useAuth()
   const [saved, setSaved] = useState(false)
@@ -179,6 +243,7 @@ export default function WorkspacePage({ page, onNavigate }) {
   if (STEP_BY_KEY[page]) return <StepPage stepKey={page} />
   if (page === 'compliance-documents') return <DocumentsPage onNavigate={onNavigate} />
   if (page === 'compliance-audit') return <AuditPage />
+  if (page === 'account-requests') return <AccountRequestsPage />
   if (page === 'settings') return <SettingsPage />
   return <DashboardPage onNavigate={onNavigate} />
 }

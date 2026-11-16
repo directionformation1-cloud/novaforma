@@ -3,7 +3,7 @@ import { useApp, useAuth } from './context'
 import {
   Bell, BookOpen, BookOpenCheck, BriefcaseBusiness, Building2, CalendarClock, CalendarDays, ChevronDown,
   ChevronLeft, ClipboardCheck, Euro, FileBadge, Files, GraduationCap, Landmark, LayoutDashboard,
-  LogOut, Menu, Search, Settings, ShieldCheck, Sparkles, UserRoundCheck, UserRoundCog, Users, X,
+  LogOut, Menu, Search, Settings, ShieldCheck, Sparkles, UserPlus, UserRoundCheck, UserRoundCog, Users, X,
 } from 'lucide-react'
 
 const NAV_GROUPS = [
@@ -62,6 +62,7 @@ const NAV_GROUPS = [
   {
     title: 'Administration',
     items: [
+      { id: 'account-requests', label: 'Demandes de comptes', icon: UserPlus, requiresPlatformAdmin: true },
       { id: 'documents', label: 'Documents', icon: Files },
       { id: 'messages', label: 'Brouillons de messages', icon: Files },
       { id: 'audit', label: "Journal d’activité", icon: UserRoundCog },
@@ -82,8 +83,10 @@ export function Layout({ children, page, onNavigate }) {
   const navResults = useMemo(() => {
     const query = search.trim().toLowerCase()
     if (!query) return []
-    return NAV_GROUPS.flatMap((group) => group.items).filter((item) => item.label.toLowerCase().includes(query)).slice(0, 7)
-  }, [search])
+    return NAV_GROUPS.flatMap((group) => group.items)
+      .filter((item) => (!item.requiresPlatformAdmin || user?.isPlatformAdmin) && item.label.toLowerCase().includes(query))
+      .slice(0, 7)
+  }, [search, user?.isPlatformAdmin])
 
   const openAlerts = alerts.filter((alert) => !alert.resolved)
   const navigate = (nextPage) => {
@@ -128,6 +131,7 @@ export function Layout({ children, page, onNavigate }) {
             <div className="nav-group" key={group.title}>
               {!collapsed && <div className="nav-group-title">{group.title}</div>}
               {group.items.map((item) => {
+                if (item.requiresPlatformAdmin && !user?.isPlatformAdmin) return null
                 const Icon = item.icon
                 const active = page === item.id
                 return (
@@ -157,7 +161,7 @@ export function Layout({ children, page, onNavigate }) {
             {navResults.length > 0 && <div className="search-results">{navResults.map((item) => <button key={item.id} onClick={() => navigate(item.id)}><item.icon size={16} />{item.label}</button>)}</div>}
           </div>
           <div className="topbar-actions">
-            <div className="topbar-admin-badge"><ShieldCheck size={14} /> Accès administrateur</div>
+            <div className="topbar-admin-badge"><ShieldCheck size={14} /> {user?.isPlatformAdmin ? 'Admin plateforme' : 'Compte approuvé'}</div>
             <div className="notification-wrap">
               <button className="icon-button notification-button" onClick={() => setNotificationsOpen((value) => !value)} aria-label="Notifications"><Bell size={18} />{openAlerts.length > 0 && <b>{openAlerts.length}</b>}</button>
               {notificationsOpen && <div className="notification-panel"><div className="notification-heading"><strong>Échéances à surveiller</strong><button onClick={() => { navigate('deadlines'); setNotificationsOpen(false) }}>Tout voir</button></div>{openAlerts.slice(0, 4).map((alert) => <button className="notification-row" key={alert.id} onClick={() => { selectCenter(alert.centerId); navigate('deadlines'); setNotificationsOpen(false) }}><span className={`notification-level ${alert.level === 'Important' ? 'critical' : ''}`} /><span><strong>{alert.title}</strong><small>{centers.find((center) => center.id === alert.centerId)?.name}</small></span></button>)}</div>}

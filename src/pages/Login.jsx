@@ -3,23 +3,30 @@ import { useAuth } from '../context'
 import { STEP_DEFINITIONS } from '../workflow'
 import {
   ArrowRight, BriefcaseBusiness, Check, Eye, EyeOff, FileBadge, FolderCheck,
-  GraduationCap, Landmark, LockKeyhole, Mail, Menu, ShieldCheck, Sparkles, X,
+  GraduationCap, Landmark, LockKeyhole, Mail, Menu, Phone, ShieldCheck, Sparkles, UserPlus, X,
 } from 'lucide-react'
 
 const STEP_ICONS = [BriefcaseBusiness, FileBadge, ShieldCheck, GraduationCap, FolderCheck, Landmark, Check]
 
 export default function Login({ initialMode = null }) {
-  const { login, resetPassword } = useAuth()
+  const { login, signup, resetPassword } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [mode, setMode] = useState(initialMode)
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [form, setForm] = useState({ email: '', password: '' })
+  const [form, setForm] = useState({ email: '', password: '', fullName: '', organizationName: '', phone: '' })
 
   const openLogin = () => {
     setMode('login')
+    setMenuOpen(false)
+    setError('')
+    setSuccess('')
+  }
+
+  const openSignup = () => {
+    setMode('signup')
     setMenuOpen(false)
     setError('')
     setSuccess('')
@@ -31,6 +38,19 @@ export default function Login({ initialMode = null }) {
     setError('')
     const result = await login(form.email, form.password)
     if (!result.success) setError(result.error)
+    setLoading(false)
+  }
+
+  const submitSignup = async (event) => {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    setSuccess('')
+    const result = await signup(form)
+    if (result.success) {
+      setSuccess('Votre demande a bien été envoyée. Vous recevrez l’accès après validation par un administrateur.')
+      setForm((current) => ({ ...current, password: '' }))
+    } else setError(result.error)
     setLoading(false)
   }
 
@@ -52,7 +72,8 @@ export default function Login({ initialMode = null }) {
           <a href="#parcours" onClick={() => setMenuOpen(false)}>Les 7 étapes</a>
           <a href="#pilotage" onClick={() => setMenuOpen(false)}>Pilotage</a>
           <a href="#securite" onClick={() => setMenuOpen(false)}>Accès sécurisé</a>
-          <button className="btn btn-primary btn-sm" onClick={openLogin}>Espace administrateur</button>
+          <button className="btn btn-secondary btn-sm" onClick={openLogin}>Se connecter</button>
+          <button className="btn btn-primary btn-sm" onClick={openSignup}>Demander un compte</button>
         </nav>
         <button className="marketing-menu" onClick={() => setMenuOpen((value) => !value)} aria-label="Menu">{menuOpen ? <X /> : <Menu />}</button>
       </header>
@@ -64,7 +85,7 @@ export default function Login({ initialMode = null }) {
             <h1>Le parcours complet pour <em>ouvrir et piloter</em> un centre de formation.</h1>
             <p>Un seul espace pour suivre chaque organisme, préparer les dossiers, contrôler les pièces et anticiper les échéances réglementaires.</p>
             <div className="hero-actions">
-              <button className="btn btn-primary btn-lg" onClick={openLogin}>Accéder au cockpit admin <ArrowRight size={17} /></button>
+              <button className="btn btn-primary btn-lg" onClick={openSignup}>Demander mon accès <ArrowRight size={17} /></button>
               <a className="btn btn-secondary btn-lg" href="#parcours">Découvrir le parcours</a>
             </div>
             <div className="hero-proof"><Check size={16} /> Accès administrateur sécurisé <Check size={16} /> Aucun abonnement éditeur <Check size={16} /> Données métier centralisées</div>
@@ -97,8 +118,8 @@ export default function Login({ initialMode = null }) {
         </section>
 
         <section className="marketing-section admin-security-section" id="securite">
-          <div><span className="section-number">03 — Accès privé</span><h2>Un espace réservé à l’administrateur.</h2><p>Il n’existe aucune inscription publique ni abonnement éditeur. Seuls les comptes disposant du rôle administrateur peuvent ouvrir le cockpit et modifier les dossiers.</p><ul><li><Check /> Authentification Supabase</li><li><Check /> Contrôle du rôle après connexion</li><li><Check /> Journal des actions</li><li><Check /> Fonctions administratives sans verrou d’offre</li></ul></div>
-          <div className="admin-access-card"><ShieldCheck size={34} /><span>ESPACE PROTÉGÉ</span><h3>Administration uniquement</h3><p>Les autres rôles sont automatiquement refusés après l’authentification.</p><button className="btn btn-primary" onClick={openLogin}>Se connecter</button></div>
+          <div><span className="section-number">03 — Accès privé</span><h2>Votre espace après validation.</h2><p>Chaque création de compte fait l’objet d’une demande. Un administrateur de la plateforme vérifie et active l’accès avant que les outils CRM, LMS, facturation et conformité deviennent disponibles.</p><ul><li><Check /> Authentification Supabase</li><li><Check /> Validation humaine du compte</li><li><Check /> Espace organisme isolé</li><li><Check /> Tous les modules après acceptation</li></ul></div>
+          <div className="admin-access-card"><ShieldCheck size={34} /><span>ESPACE PROTÉGÉ</span><h3>Accès sur validation</h3><p>Envoyez votre demande. Après acceptation, votre compte bénéficie de tous les avantages du site.</p><button className="btn btn-primary" onClick={openSignup}>Demander un compte</button><button className="auth-switch" onClick={openLogin}>J’ai déjà un compte</button></div>
         </section>
       </main>
 
@@ -109,17 +130,22 @@ export default function Login({ initialMode = null }) {
           <div className="auth-modal">
             <button className="auth-close" onClick={() => setMode(null)} aria-label="Fermer"><X size={19} /></button>
             <div className="auth-brand"><span><Sparkles size={18} /></span>NovaForma</div>
-            <h2>Connexion administrateur</h2>
-            <p>Accédez aux dossiers des centres accompagnés.</p>
-            <form onSubmit={submitLogin}>
+            <h2>{mode === 'signup' ? 'Demande de création de compte' : 'Connexion à votre espace'}</h2>
+            <p>{mode === 'signup' ? 'Renseignez vos informations. Un administrateur validera votre accès.' : 'Accédez aux outils de votre organisme.'}</p>
+            <form onSubmit={mode === 'signup' ? submitSignup : submitLogin}>
               {error && <div className="auth-error">{error}</div>}
               {success && <div className="auth-success">{success}</div>}
+              {mode === 'signup' && <>
+                <label>Nom complet<div className="auth-input"><UserPlus size={16} /><input value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} placeholder="Votre nom et prénom" required /></div></label>
+                <label>Nom de l’organisme<div className="auth-input"><BriefcaseBusiness size={16} /><input value={form.organizationName} onChange={(event) => setForm({ ...form, organizationName: event.target.value })} placeholder="Mon organisme de formation" required /></div></label>
+                <label>Téléphone<div className="auth-input"><Phone size={16} /><input type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="06 00 00 00 00" /></div></label>
+              </>}
               <label>Adresse e-mail<div className="auth-input"><Mail size={16} /><input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="admin@cabinet.fr" required /></div></label>
-              <label>Mot de passe<div className="auth-input"><LockKeyhole size={16} /><input type={showPassword ? 'text' : 'password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
-              <button className="btn btn-primary auth-submit" disabled={loading}>{loading ? 'Connexion…' : 'Ouvrir le cockpit'} <ArrowRight size={16} /></button>
-              <button type="button" className="auth-switch" onClick={submitReset} disabled={loading}>Mot de passe oublié ?</button>
+              <label>Mot de passe<div className="auth-input"><LockKeyhole size={16} /><input type={showPassword ? 'text' : 'password'} minLength={8} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
+              <button className="btn btn-primary auth-submit" disabled={loading}>{loading ? 'Traitement…' : mode === 'signup' ? 'Envoyer ma demande' : 'Ouvrir mon espace'} <ArrowRight size={16} /></button>
+              {mode === 'signup' ? <button type="button" className="auth-switch" onClick={openLogin}>J’ai déjà un compte</button> : <><button type="button" className="auth-switch" onClick={submitReset} disabled={loading}>Mot de passe oublié ?</button><button type="button" className="auth-switch" onClick={openSignup}>Créer un compte</button></>}
             </form>
-            <div className="admin-login-notice"><ShieldCheck size={15} /><span>Aucune création de compte publique. Les accès sont attribués par l’administration.</span></div>
+            <div className="admin-login-notice"><ShieldCheck size={15} /><span>{mode === 'signup' ? 'Votre compte restera inactif jusqu’à la décision d’un administrateur.' : 'Connexion sécurisée et données isolées par organisme.'}</span></div>
           </div>
         </div>
       )}
