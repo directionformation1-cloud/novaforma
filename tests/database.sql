@@ -1,0 +1,91 @@
+\set ON_ERROR_STOP on
+-- Test only: runs against an empty, disposable PostgreSQL database with Supabase stubs.
+create schema test;
+grant usage on schema test to authenticated;
+create function test.expect_error(statement text, fragment text) returns void language plpgsql as $$
+declare message text;
+begin
+  begin execute statement;
+  exception when others then
+    get stacked diagnostics message = message_text;
+    if position(fragment in message)>0 then return; end if;
+    raise exception 'Unexpected error: % (expected %)', message, fragment;
+  end;
+  raise exception 'Expected failure did not occur: %',statement;
+end $$;
+grant execute on function test.expect_error(text,text) to authenticated;
+
+insert into auth.users(id,email) values
+  ('10000000-0000-0000-0000-000000000001','admin-one@example.invalid'),
+  ('10000000-0000-0000-0000-000000000002','admin-two@example.invalid'),
+  ('10000000-0000-0000-0000-000000000003','learner@example.invalid');
+select organization_id as org1 from public.organization_members where user_id='10000000-0000-0000-0000-000000000001' \gset
+select organization_id as org2 from public.organization_members where user_id='10000000-0000-0000-0000-000000000002' \gset
+select set_config('test.org1', :'org1', false),set_config('test.org2', :'org2', false);
+insert into public.organization_members(organization_id,user_id,role) values(:'org1','10000000-0000-0000-0000-000000000003','learner');
+
+-- Fixtures from another organization, used to exercise RLS and relation checks.
+insert into public.contacts(id,organization_id,name) values('20000000-0000-0000-0000-000000000002',:'org2','Foreign contact');
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+insert into public.contacts(id,organization_id,name) values('20000000-0000-0000-0000-000000000001',:'org1','Local contact');
+select test.expect_error(format('insert into public.rooms(organization_id,name) values(%L,%L)',current_setting('test.org2'),'Forbidden'),'row-level security');
+do $$ begin assert (select count(*) from public.contacts)=1, 'RLS leaked a foreign contact'; end $$;
+
+select test.expect_error(format('insert into public.funding_cases(organization_id,reference,contact_id) values(%L,%L,%L)',current_setting('test.org1'),'FOREIGN','20000000-0000-0000-0000-000000000002'),'extérieure');
+
+select test.expect_error(format('insert into public.programs(organization_id,title,published) values(%L,%L,true)',current_setting('test.org1'),'Incomplete'),'Complétez');
+insert into public.programs(id,organization_id,title,duration,objectives,prerequisites,target_audience,access_conditions,access_delay,price_label,teaching_methods,evaluation_methods,accessibility,contact_info,validation_status,published)
+values('30000000-0000-0000-0000-000000000001',:'org1','Complete',14,'Objectives','None','Adults','Application','Seven days','100 EUR','Practice','Quiz','Contact us','Training team','Validé',true);
+insert into public.trainers(id,organization_id,name) values('40000000-0000-0000-0000-000000000001',:'org1','Trainer');
+insert into public.rooms(id,organization_id,name) values('50000000-0000-0000-0000-000000000001',:'org1','Room');
+insert into public.sessions(id,organization_id,title,program_id,trainer_id,start_date,end_date)
+values('60000000-0000-0000-0000-000000000001',:'org1','Session','30000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','2026-11-13','2026-11-17');
+select public.generate_session_slots('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',array['2026-11-16'::date]);
+do $$ begin assert (select count(*) from public.calendar_events)=4, 'Wrong weekday/holiday generation'; end $$;
+select public.generate_session_slots('60000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000001',array['2026-11-16'::date]);
+do $$ begin assert (select count(*) from public.calendar_events)=4, 'Slot generation not idempotent'; end $$;
+select test.expect_error(format('insert into public.calendar_events(organization_id,title,room_id,starts_at,ends_at) values(%L,%L,%L,%L,%L)',current_setting('test.org1'),'Room conflict','50000000-0000-0000-0000-000000000001','2026-11-13 10:00+01','2026-11-13 11:00+01'),'exclusion constraint');
+select test.expect_error(format('insert into public.calendar_events(organization_id,title,trainer_id,starts_at,ends_at) values(%L,%L,%L,%L,%L)',current_setting('test.org1'),'Trainer conflict','40000000-0000-0000-0000-000000000001','2026-11-13 10:00+01','2026-11-13 11:00+01'),'exclusion constraint');
+-- Boundary-adjacent reservations must be allowed.
+insert into public.calendar_events(organization_id,title,room_id,starts_at,ends_at) values(:'org1','Adjacent','50000000-0000-0000-0000-000000000001','2026-11-13 12:30+01','2026-11-13 13:30+01');
+
+insert into public.enrollments(id,organization_id,contact_id,program_id,session_id)
+values('70000000-0000-0000-0000-000000000001',:'org1','20000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001');
+insert into public.invoices(id,organization_id,reference,customer,session_id,amount,lines)
+values('80000000-0000-0000-0000-000000000001',:'org1','FA-TEST-1','Client','60000000-0000-0000-0000-000000000001',999,'[{"description":"Training","quantity":1,"unit_price":100}]');
+do $$ begin assert (select amount=100 from public.invoices where reference='FA-TEST-1'), 'Database did not recalculate financial lines'; end $$;
+select test.expect_error('update public.invoices set status=''Émise'' where reference=''FA-TEST-1''','Certificats');
+select test.expect_error('select public.record_invoice_payment(''80000000-0000-0000-0000-000000000001'',10,''Virement'',''early'')','Émettez');
+
+insert into public.training_certificates(organization_id,enrollment_id,reference,total_hours)
+values(:'org1','70000000-0000-0000-0000-000000000001','CERT-1',14);
+-- Insert an isolated storage object representing an already signed PDF scan.
+insert into storage.objects(bucket_id,name) values('training-documents',:'org1'||'/attendance/test.pdf');
+insert into public.attendance_records(organization_id,session_id,contact_id,attendance_date,period,status,signature_path,signed_at)
+select :'org1','60000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',d,period,'Présent',:'org1'||'/attendance/test.pdf','2026-11-13 08:00+01'
+from (values ('2026-11-13'::date),('2026-11-17'::date)) dates(d) cross join (values('Matin'),('Après-midi')) periods(period);
+select test.expect_error('update public.attendance_records set status=''Absent''','verrouillé');
+select test.expect_error('delete from public.attendance_records','verrouillé');
+update public.invoices set status='Émise' where reference='FA-TEST-1';
+do $$ begin assert (select issued_at is not null from public.invoices where reference='FA-TEST-1'), 'Invoice was not issued'; end $$;
+select test.expect_error('update public.invoices set customer=''Tampered'' where reference=''FA-TEST-1''','verrouillé');
+select test.expect_error('delete from public.invoices where reference=''FA-TEST-1''','conservé');
+select public.record_invoice_payment('80000000-0000-0000-0000-000000000001',40,'Virement','partial');
+do $$ begin assert (select status='Part. payée' from public.invoices where reference='FA-TEST-1'), 'Partial balance wrong'; end $$;
+select test.expect_error('select public.record_invoice_payment(''80000000-0000-0000-0000-000000000001'',61,''Virement'',''overpay'')','solde');
+select public.record_invoice_payment('80000000-0000-0000-0000-000000000001',60,'Virement','final');
+do $$ begin assert (select status='Payée' from public.invoices where reference='FA-TEST-1'), 'Paid balance wrong'; end $$;
+select test.expect_error('delete from public.audit_entries','supprimé');
+
+insert into public.quality_items(organization_id,indicator,title,due_date) values(:'org1',1,'Upcoming',current_date);
+select public.scan_business_deadlines(:'org1');
+select public.scan_business_deadlines(:'org1');
+do $$ begin assert (select count(*) from public.alerts where source_key like 'quality:%')=1, 'Duplicate alerts'; end $$;
+
+-- Learners must not read or mutate the new administrator modules.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $$ begin assert (select count(*) from public.rooms)=0, 'Learner read admin rooms'; end $$;
+select test.expect_error(format('insert into public.rooms(organization_id,name) values(%L,%L)',current_setting('test.org1'),'Forbidden learner'),'row-level security');
+reset role;
+select 'Database business and RLS checks passed' as result;

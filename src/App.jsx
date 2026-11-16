@@ -6,7 +6,7 @@ import WorkspacePage from './pages/WorkspacePage'
 import './App.css'
 
 function AppInner() {
-  const { user, authLoading } = useAuth()
+  const { user, authLoading, logout } = useAuth()
   const [page, setPage] = useState(() => localStorage.getItem('nf_page') || 'dashboard')
   const isAdminRoute = window.location.pathname.startsWith('/admin')
 
@@ -22,20 +22,32 @@ function AppInner() {
 
   if (authLoading) return <div className="app-loading">Chargement de votre espace…</div>
   if (!user) return <Login initialMode={isAdminRoute ? 'login' : null} />
+  if (!user.isAdmin) {
+    return (
+      <div className="access-denied">
+        <div>
+          <span>ACCÈS RESTREINT</span>
+          <h1>Espace réservé à l’administration</h1>
+          <p>Votre compte ne possède pas le rôle administrateur requis pour utiliser cette plateforme.</p>
+          <button className="btn btn-primary" onClick={logout}>Se déconnecter</button>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <Layout page={page} onNavigate={setPage}>
-      <WorkspacePage page={page} onNavigate={setPage} />
-    </Layout>
+    <AppProvider key={user.id}>
+      <Layout page={page} onNavigate={setPage}>
+        <WorkspacePage page={page} onNavigate={setPage} />
+      </Layout>
+    </AppProvider>
   )
 }
 
 export default function App() {
   return (
     <AuthProvider>
-      <AppProvider>
-        <AppInner />
-      </AppProvider>
+      <AppInner />
     </AuthProvider>
   )
 }
