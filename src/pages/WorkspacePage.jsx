@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { STEP_BY_KEY, STEP_DEFINITIONS } from '../workflow'
 import OperationsPage from './OperationsPage'
 import SuitePage, { SUITE_PAGES } from './SuitePage'
+import { canAccessPage, ROLE_LABELS } from '../permissions'
 import {
   AlertTriangle, ArrowRight, Building2, CalendarClock, Check,
   CheckCircle2, ChevronRight, CircleDashed, Download, ExternalLink,
@@ -192,11 +193,15 @@ function AccountRequestsPage() {
     setBusyId('')
   }
 
+  // Keep the callback dependent on a nullable ID, not a property of the
+  // initially null modal state (React Compiler may evaluate dependencies).
+  const rejectingId = rejecting?.id
   const reject = async (event) => {
     event.preventDefault()
-    setBusyId(rejecting.id)
+    if (!rejectingId) return
+    setBusyId(rejectingId)
     setError('')
-    const { error: rejectionError } = await supabase.rpc('reject_account_request', { p_request_id: rejecting.id, p_reason: reason.trim() || null })
+    const { error: rejectionError } = await supabase.rpc('reject_account_request', { p_request_id: rejectingId, p_reason: reason.trim() || null })
     if (rejectionError) setError(rejectionError.message)
     else {
       setRejecting(null)
@@ -224,16 +229,34 @@ function AccountRequestsPage() {
 
 function SettingsPage() {
   const { user } = useAuth()
+  const { organizationSettings, addRecord, updateRecord } = useApp()
   const [saved, setSaved] = useState(false)
-  const [settings, setSettings] = useState({ cabinet: user?.organization || 'Administration', email: user?.email || '', phone: '', notifications: true })
-  const save = () => { localStorage.setItem('nf_admin_settings', JSON.stringify(settings)); setSaved(true); setTimeout(() => setSaved(false), 1800) }
+  const [error, setError] = useState('')
+  const persisted = organizationSettings[0]
+  const [draft, setDraft] = useState(null)
+  const settings = draft || {
+    legal_name: persisted?.legal_name || user?.organization || '',
+    email: persisted?.email || user?.email || '',
+    phone: persisted?.phone || '',
+  }
+  const save = async () => {
+    setError('')
+    const result = persisted
+      ? await updateRecord('organizationSettings', persisted.id, settings)
+      : await addRecord('organizationSettings', settings)
+    if (result.error) setError(result.error.message)
+    else { setDraft(null); setSaved(true); setTimeout(() => setSaved(false), 1800) }
+  }
   return <div className="workspace-page"><PageHeader page="settings" action={<button className="btn btn-primary" onClick={save}><Check size={16} /> {saved ? 'Enregistré' : 'Enregistrer'}</button>} />
-    <div className="admin-settings-grid"><section className="workspace-card settings-panel"><h2>Cabinet administrateur</h2><p>Informations internes affichées dans le cockpit.</p><Field label="Nom du cabinet"><input className="form-input" value={settings.cabinet} onChange={(event) => setSettings({ ...settings, cabinet: event.target.value })} /></Field><div className="form-grid"><Field label="E-mail"><input className="form-input" value={settings.email} onChange={(event) => setSettings({ ...settings, email: event.target.value })} /></Field><Field label="Téléphone"><input className="form-input" value={settings.phone} onChange={(event) => setSettings({ ...settings, phone: event.target.value })} /></Field></div></section><section className="workspace-card settings-panel"><h2>Sécurité</h2><p>La plateforme est limitée aux rôles owner et administrator.</p><div className="admin-security-row"><span><UserRoundCog size={18} /></span><div><strong>{user?.name}</strong><small>{user?.email}</small></div><Status>Administrateur</Status></div><label className="toggle-row"><span><strong>Rappels d’échéance</strong><small>Afficher les échéances prioritaires dans le cockpit.</small></span><input type="checkbox" checked={settings.notifications} onChange={(event) => setSettings({ ...settings, notifications: event.target.checked })} /></label></section></div>
+    {error && <div className="auth-error" role="alert">{error}</div>}
+    <div className="admin-settings-grid"><section className="workspace-card settings-panel"><h2>Organisation</h2><p>Ces informations sont enregistrées dans l’espace isolé de votre organisation.</p><Field label="Raison sociale"><input className="form-input" value={settings.legal_name} onChange={(event) => setDraft({ ...settings, legal_name: event.target.value })} /></Field><div className="form-grid"><Field label="E-mail"><input className="form-input" value={settings.email} onChange={(event) => setDraft({ ...settings, email: event.target.value })} /></Field><Field label="Téléphone"><input className="form-input" value={settings.phone} onChange={(event) => setDraft({ ...settings, phone: event.target.value })} /></Field></div></section><section className="workspace-card settings-panel"><h2>Sécurité</h2><p>Les autorisations sont vérifiées par les politiques RLS et le rôle d’organisation.</p><div className="admin-security-row"><span><UserRoundCog size={18} /></span><div><strong>{user?.name}</strong><small>{user?.email}</small></div><Status>{user?.role}</Status></div></section></div>
     <section className="no-payment-banner"><ShieldCheck size={22} /><div><strong>Aucun abonnement éditeur requis</strong><p>Les fonctions CRM, LMS, facturation et conformité de votre plateforme restent accessibles à l’administration sans offre payante.</p></div></section>
   </div>
 }
 
 export default function WorkspacePage({ page, onNavigate }) {
+  const { user } = useAuth()
+  if (!canAccessPage(user?.role, page)) return <div className="workspace-page"><div className="empty-state"><ShieldCheck size={28} /><h2>Fonction non autorisée</h2><p>Le rôle « {ROLE_LABELS[user?.role] || user?.role} » ne donne pas accès à ce module. Les contrôles côté base de données restent applicables même en accès direct.</p></div></div>
   if (SUITE_PAGES.includes(page)) return <SuitePage key={page} page={page} />
   const operationsPages = ['dashboard', 'alerts', 'pipeline', 'students', 'companies', 'trainers', 'programs', 'sessions', 'attendance', 'billing', 'documents', 'audit']
   if (operationsPages.includes(page)) return <OperationsPage page={page} onNavigate={onNavigate} />

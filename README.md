@@ -26,19 +26,24 @@ VITE_SUPABASE_URL=...
 VITE_SUPABASE_PUBLISHABLE_KEY=...
 ```
 
-Appliquer les migrations présentes dans `supabase/migrations` dans leur ordre chronologique, notamment :
+Appliquer les migrations présentes dans `supabase/migrations` dans leur ordre chronologique :
 
 1. `20261111230000_initial_schema.sql`
 2. `20261112090000_admin_only_compliance.sql`
 3. `20261112120000_crm_lms_core.sql`
+4. `20261116090000_novaforma_operations.sql`
+5. `20261116120000_account_approval_workflow.sql`
+6. `20261118120000_platform_onboarding_isolation.sql`
 
 La troisième migration ajoute les formateurs, modules, leçons, inscriptions, émargements, évaluations, progression, paiements, notifications et le bucket privé `training-documents`.
 
 ## Accès
 
-- Aucune inscription publique.
-- Seuls les membres ayant le rôle `owner` ou `administrator` peuvent ouvrir l’application.
-- Désactiver `Allow new users to sign up` dans Supabase Auth avant la mise en production.
+- Inscription publique sous forme de demande, avec validation par un administrateur de plateforme.
+- L’administrateur de plateforme traite les accès dans un espace séparé et n’est pas automatiquement membre d’une organisation cliente.
+- Après approbation, le demandeur configure son organisation dans une transaction avant d’accéder aux modules métier.
+- Les modules visibles sont filtrés selon le rôle ; les portails apprenant, entreprise et financeur restent à implémenter.
+- Garder les inscriptions activées dans Supabase Auth pour le parcours de demande de compte.
 - Aucun abonnement éditeur n’est requis pour utiliser les fonctionnalités de la plateforme.
 - Les règlements métier sont enregistrés manuellement ; aucun paiement en ligne n’est activé sans fournisseur et webhook vérifié.
 
@@ -53,3 +58,7 @@ Les documents sont téléversés dans le bucket Supabase Storage privé `trainin
 - Phase 5 : émargement et stockage documentaire disponibles ; génération PDF avancée reste à finaliser.
 
 Ne pas considérer les nouvelles fonctions comme validées en production avant d’avoir appliqué la migration et exécuté les tests avec les rôles administrateur, formateur et apprenant.
+
+## Hébergement Netlify
+
+Voir [NETLIFY_SETUP.md](NETLIFY_SETUP.md) pour les réglages Netlify, les URL Supabase et les vérifications de mise en service.

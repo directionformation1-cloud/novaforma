@@ -15,29 +15,55 @@ begin
 end $$;
 grant execute on function test.expect_error(text,text) to authenticated;
 
-insert into auth.users(id,email) values
-  ('10000000-0000-0000-0000-000000000001','admin-one@example.invalid'),
-  ('10000000-0000-0000-0000-000000000002','admin-two@example.invalid'),
-  ('10000000-0000-0000-0000-000000000003','learner@example.invalid');
+insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
+  ('10000000-0000-0000-0000-000000000001','platform@example.invalid',now(),'{"full_name":"Platform Admin","organization_name":"Novaforma"}'),
+  ('10000000-0000-0000-0000-000000000002','owner-one@example.invalid',now(),'{"full_name":"Owner One","organization_name":"Organization One"}'),
+  ('10000000-0000-0000-0000-000000000003','learner@example.invalid',now(),'{"full_name":"Learner","organization_name":"Pending"}'),
+  ('10000000-0000-0000-0000-000000000004','owner-two@example.invalid',now(),'{"full_name":"Owner Two","organization_name":"Organization Two"}');
+-- Installation-only operation: the first platform administrator is designated
+-- explicitly, never inferred from public signup order.
+update public.profiles set is_platform_admin=true where id='10000000-0000-0000-0000-000000000001';
+update public.account_requests set status='active', reviewed_by=id, reviewed_at=now()
+where id='10000000-0000-0000-0000-000000000001';
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.approve_account_request('10000000-0000-0000-0000-000000000002');
+select public.approve_account_request('10000000-0000-0000-0000-000000000004');
 do $$ begin
   assert (select is_platform_admin from public.profiles where id='10000000-0000-0000-0000-000000000001'), 'First account was not bootstrapped as platform administrator';
   assert (select status='approved' from public.account_requests where id='10000000-0000-0000-0000-000000000002'), 'Account approval did not update the request';
-  assert (select count(*) from public.organization_members where user_id='10000000-0000-0000-0000-000000000002')=1, 'Account approval did not provision an organization';
+  assert (select count(*) from public.organization_members where user_id='10000000-0000-0000-0000-000000000001')=0, 'Platform administrator leaked into a client organization';
+  assert (select count(*) from public.organization_members where user_id='10000000-0000-0000-0000-000000000002')=0, 'Approval provisioned an organization before onboarding';
 end $$;
-select organization_id as org1 from public.organization_members where user_id='10000000-0000-0000-0000-000000000001' \gset
-select organization_id as org2 from public.organization_members where user_id='10000000-0000-0000-0000-000000000002' \gset
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.complete_organization_onboarding('{"legal_name":"Organization One","activity_type":"organisme_formation","siret":"12345678901234","vat_status":null}'::jsonb);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+select public.complete_organization_onboarding('{"legal_name":"Organization Two","activity_type":"cfa"}'::jsonb);
+select organization_id as org1 from public.organization_members where user_id='10000000-0000-0000-0000-000000000002' \gset
+select organization_id as org2 from public.organization_members where user_id='10000000-0000-0000-0000-000000000004' \gset
 select set_config('test.org1', :'org1', false),set_config('test.org2', :'org2', false);
 insert into public.organization_members(organization_id,user_id,role) values(:'org1','10000000-0000-0000-0000-000000000003','learner');
+update public.account_requests set status='active', organization_id=:'org1', onboarding_completed_at=now()
+where id='10000000-0000-0000-0000-000000000003';
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ begin
+  assert current_setting('test.org1') <> current_setting('test.org2'), 'Onboarding created the same organization twice';
+  assert (select count(*) from public.organization_members where user_id='10000000-0000-0000-0000-000000000002')=1, 'Owner one has an unexpected membership count';
+  assert private.is_org_member(current_setting('test.org1')::uuid), 'Owner one is not recognized in organization one';
+  assert not private.is_org_member(current_setting('test.org2')::uuid), 'Owner one is incorrectly recognized in organization two';
+end $$;
 
 -- Fixtures from another organization, used to exercise RLS and relation checks.
 insert into public.contacts(id,organization_id,name) values('20000000-0000-0000-0000-000000000002',:'org2','Foreign contact');
-set role authenticated;
-select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+set session authorization authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
 insert into public.contacts(id,organization_id,name) values('20000000-0000-0000-0000-000000000001',:'org1','Local contact');
 select test.expect_error(format('insert into public.rooms(organization_id,name) values(%L,%L)',current_setting('test.org2'),'Forbidden'),'row-level security');
-do $$ begin assert (select count(*) from public.contacts)=1, 'RLS leaked a foreign contact'; end $$;
+do $$ declare visible_count integer; begin
+  select count(*) into visible_count from public.contacts;
+  assert visible_count=1, format('RLS visible contact count was %s instead of 1; policies=%s', visible_count,
+    (select string_agg(policyname || ':' || coalesce(qual, ''), ';') from pg_policies where schemaname='public' and tablename='contacts'))
+    || format('; current_user=%s session_user=%s rows=%s', current_user, session_user, (select string_agg(organization_id::text || ':' || private.is_org_admin(organization_id)::text, ';') from public.contacts));
+end $$;
 
 select test.expect_error(format('insert into public.funding_cases(organization_id,reference,contact_id) values(%L,%L,%L)',current_setting('test.org1'),'FOREIGN','20000000-0000-0000-0000-000000000002'),'extérieure');
 
@@ -90,12 +116,27 @@ select public.scan_business_deadlines(:'org1');
 select public.scan_business_deadlines(:'org1');
 do $$ begin assert (select count(*) from public.alerts where source_key like 'quality:%')=1, 'Duplicate alerts'; end $$;
 
+-- Suspension must revoke RLS access immediately, without deleting membership.
+reset session authorization;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+set session authorization authenticated;
+select public.set_account_suspension('10000000-0000-0000-0000-000000000002',true,'Security review');
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ begin assert (select count(*) from public.contacts)=0, 'Suspended owner retained organization access'; end $$;
+select test.expect_error(format('insert into public.rooms(organization_id,name) values(%L,%L)',current_setting('test.org1'),'Suspended write'),'row-level security');
+reset session authorization;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+set session authorization authenticated;
+select public.set_account_suspension('10000000-0000-0000-0000-000000000002',false,'Review complete');
+
 -- Learners must not read or mutate the new administrator modules.
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
 do $$ begin assert (select count(*) from public.rooms)=0, 'Learner read admin rooms'; end $$;
 do $$ begin assert (select count(*) from public.account_requests)=1, 'Learner read another account request'; end $$;
 select test.expect_error('select public.approve_account_request(''10000000-0000-0000-0000-000000000003'')','administrateur de plateforme');
 select test.expect_error('update public.profiles set is_platform_admin=true where id=''10000000-0000-0000-0000-000000000003''','permission denied');
+update public.organization_members set role='owner' where user_id='10000000-0000-0000-0000-000000000003';
+do $$ begin assert (select role::text='learner' from public.organization_members where user_id='10000000-0000-0000-0000-000000000003'), 'Learner escalated their own role'; end $$;
 select test.expect_error(format('insert into public.rooms(organization_id,name) values(%L,%L)',current_setting('test.org1'),'Forbidden learner'),'row-level security');
-reset role;
+reset session authorization;
 select 'Database business and RLS checks passed' as result;

@@ -4,21 +4,25 @@ import { buildSteps, STEP_BY_KEY } from './workflow'
 
 const AuthContext = createContext(null)
 const AppContext = createContext(null)
-const ADMIN_ROLES = new Set(['owner', 'administrator', 'admin', 'super_admin'])
 const TODAY_ISO = new Date().toISOString().slice(0, 10)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const [recoveryMode, setRecoveryMode] = useState(() =>
+    window.location.pathname === '/reset-password'
+    || new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery',
+  )
 
   const hydrateUser = useCallback(async (authUser) => {
     if (!authUser) {
       setUser(null)
       return
     }
-    const [{ data: profile }, { data: membership }] = await Promise.all([
+    const [{ data: profile }, { data: membership }, { data: request }] = await Promise.all([
       supabase.from('profiles').select('full_name, is_platform_admin').eq('id', authUser.id).maybeSingle(),
       supabase.from('organization_members').select('organization_id, role, organizations(name)').eq('user_id', authUser.id).limit(1).maybeSingle(),
+      supabase.from('account_requests').select('status, rejection_reason, suspension_reason, organization_id, onboarding_completed_at, email_verified_at').eq('id', authUser.id).maybeSingle(),
     ])
     const name = profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Utilisateur'
     const role = membership?.role || 'unauthorized'
@@ -31,8 +35,12 @@ export function AuthProvider({ children }) {
       organizationId: membership?.organization_id || null,
       organization: membership?.organizations?.name || 'Mon organisme',
       role,
-      isAdmin: ADMIN_ROLES.has(role),
       isPlatformAdmin: Boolean(profile?.is_platform_admin),
+      accountStatus: request?.status || 'pending',
+      rejectionReason: request?.rejection_reason || '',
+      suspensionReason: request?.suspension_reason || '',
+      emailVerified: Boolean(authUser.email_confirmed_at || request?.email_verified_at),
+      onboardingCompleted: Boolean(request?.onboarding_completed_at && membership?.organization_id),
     })
   }, [])
 
@@ -44,6 +52,7 @@ export function AuthProvider({ children }) {
       if (mounted) setAuthLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (_event === 'PASSWORD_RECOVERY') setRecoveryMode(true)
       setTimeout(async () => {
         if (!mounted) return
         await hydrateUser(session?.user || null)
@@ -59,22 +68,16 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
     if (error) return { success: false, error: 'Adresse e-mail ou mot de passe incorrect.' }
-    const { data: membership } = await supabase.from('organization_members').select('role').eq('user_id', data.user.id).limit(1).maybeSingle()
-    if (!ADMIN_ROLES.has(membership?.role)) {
-      const { data: request } = await supabase.from('account_requests').select('status, rejection_reason').eq('id', data.user.id).maybeSingle()
-      await supabase.auth.signOut()
-      if (request?.status === 'pending') return { success: false, error: 'Votre demande est encore en attente de validation par un administrateur.' }
-      if (request?.status === 'rejected') return { success: false, error: request.rejection_reason ? `Votre demande a été refusée : ${request.rejection_reason}` : 'Votre demande de compte a été refusée.' }
-      return { success: false, error: 'Votre compte ne dispose pas encore d’un accès actif.' }
-    }
+    await hydrateUser(data.user)
     return { success: true }
-  }, [])
+  }, [hydrateUser])
 
   const signup = useCallback(async ({ email, password, fullName, organizationName, phone }) => {
     const { error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
+        emailRedirectTo: `${window.location.origin}/admin`,
         data: {
           full_name: fullName.trim(),
           organization_name: organizationName.trim(),
@@ -89,7 +92,7 @@ export function AuthProvider({ children }) {
 
   const resetPassword = useCallback(async (email) => {
     if (!email?.trim()) return { success: false, error: 'Saisissez votre adresse e-mail.' }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/admin` })
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` })
     return error ? { success: false, error: error.message } : { success: true }
   }, [])
 
@@ -97,9 +100,17 @@ export function AuthProvider({ children }) {
     await supabase.auth.signOut()
     setUser(null)
     window.history.replaceState({}, '', '/')
+    setRecoveryMode(false)
   }, [])
 
-  return <AuthContext.Provider value={{ user, authLoading, login, signup, resetPassword, logout }}>{children}</AuthContext.Provider>
+  const refreshUser = useCallback(async () => {
+    const { data, error } = await supabase.auth.getUser()
+    if (error || !data.user) return { error: error || new Error('Session introuvable.') }
+    await hydrateUser(data.user)
+    return { error: null }
+  }, [hydrateUser])
+
+  return <AuthContext.Provider value={{ user, authLoading, recoveryMode, login, signup, resetPassword, refreshUser, logout }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

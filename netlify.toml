@@ -1,0 +1,12 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+# Keep deep links such as /admin working when opened or refreshed directly.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

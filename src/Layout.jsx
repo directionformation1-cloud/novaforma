@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useApp, useAuth } from './context'
+import { canAccessPage, ROLE_LABELS } from './permissions'
 import {
   Bell, BookOpen, BookOpenCheck, BriefcaseBusiness, Building2, CalendarClock, CalendarDays, ChevronDown,
   ChevronLeft, ClipboardCheck, Euro, FileBadge, Files, GraduationCap, Landmark, LayoutDashboard,
@@ -84,9 +85,9 @@ export function Layout({ children, page, onNavigate }) {
     const query = search.trim().toLowerCase()
     if (!query) return []
     return NAV_GROUPS.flatMap((group) => group.items)
-      .filter((item) => (!item.requiresPlatformAdmin || user?.isPlatformAdmin) && item.label.toLowerCase().includes(query))
+      .filter((item) => canAccessPage(user?.role, item.id) && item.label.toLowerCase().includes(query))
       .slice(0, 7)
-  }, [search, user?.isPlatformAdmin])
+  }, [search, user?.role])
 
   const openAlerts = alerts.filter((alert) => !alert.resolved)
   const navigate = (nextPage) => {
@@ -131,7 +132,7 @@ export function Layout({ children, page, onNavigate }) {
             <div className="nav-group" key={group.title}>
               {!collapsed && <div className="nav-group-title">{group.title}</div>}
               {group.items.map((item) => {
-                if (item.requiresPlatformAdmin && !user?.isPlatformAdmin) return null
+                if (!canAccessPage(user?.role, item.id)) return null
                 const Icon = item.icon
                 const active = page === item.id
                 return (
@@ -148,7 +149,7 @@ export function Layout({ children, page, onNavigate }) {
 
         <div className="sidebar-user">
           <div className="avatar avatar-sm" style={{ background: user?.color }}>{user?.avatar}</div>
-          {!collapsed && <div className="sidebar-user-copy"><strong>{user?.name}</strong><span>{user?.role} · {user?.email}</span></div>}
+          {!collapsed && <div className="sidebar-user-copy"><strong>{user?.name}</strong><span>{ROLE_LABELS[user?.role] || user?.role} · {user?.email}</span></div>}
           <button className="icon-button" onClick={logout} aria-label="Se déconnecter"><LogOut size={17} /></button>
         </div>
       </aside>

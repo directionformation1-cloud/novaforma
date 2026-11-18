@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useApp, useAuth } from '../context'
 import { supabase } from '../supabaseClient'
+import { csvCell } from '../business'
 import {
   AlertTriangle, Archive, BookOpen, Building2, CalendarDays, Check, ChevronRight, CircleDollarSign,
   ClipboardCheck, Download, Edit3, Euro, FileText, GraduationCap, Loader2, Plus, RefreshCw, Search,
@@ -136,7 +137,7 @@ function EntityPage({ collection }) {
   const filtered = useMemo(() => records.filter((record) => JSON.stringify(record).toLowerCase().includes(query.toLowerCase())), [query, records])
   const exportCsv = () => {
     const rows = [config.columns.map(([, label]) => label), ...filtered.map((record) => config.columns.map(([key]) => Array.isArray(record[key]) ? record[key].join(' | ') : record[key] ?? ''))]
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(';')).join('\n')
+    const csv = rows.map((row) => row.map(csvCell).join(';')).join('\r\n')
     const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a'); link.href = url; link.download = `${collection}.csv`; link.click(); URL.revokeObjectURL(url)
   }

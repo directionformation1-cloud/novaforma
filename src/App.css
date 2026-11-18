@@ -159,6 +159,99 @@
   .metric-grid { grid-template-columns: repeat(2, 1fr); }.program-grid, .reference-grid, .trainer-grid { grid-template-columns: repeat(2, 1fr); }.bpf-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* Account approval, platform administration and organization onboarding */
+.access-flow-page,
+.onboarding-page,
+.platform-admin-page {
+  min-height: 100vh;
+  background: #f4f6fb;
+  color: #172036;
+}
+
+.access-flow-page {
+  display: grid;
+  place-items: center;
+  padding: 32px 18px;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(109, 93, 252, .14), transparent 30%),
+    radial-gradient(circle at 88% 88%, rgba(35, 181, 169, .12), transparent 28%),
+    #f5f7fb;
+}
+
+.access-flow-card {
+  width: min(100%, 620px);
+  padding: 42px;
+  background: white;
+  border: 1px solid #e6e9f1;
+  border-radius: 24px;
+  box-shadow: 0 24px 70px rgba(26, 36, 59, .11);
+  text-align: center;
+}
+
+.access-flow-brand {
+  font-size: 17px;
+  font-weight: 850;
+  letter-spacing: .08em;
+}
+
+.access-flow-brand span { color: #6d5dfc; }
+.access-flow-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 30px auto 18px;
+  border-radius: 20px;
+  color: #6d5dfc;
+  background: #f0efff;
+}
+.access-flow-card h1 { margin: 6px 0 12px; font-size: clamp(28px, 5vw, 42px); }
+.access-flow-card > p:not(.workspace-kicker) { color: #626c82; line-height: 1.7; }
+.access-flow-card > small { display: block; margin-top: 20px; color: #8a93a6; }
+.access-flow-reason { display: grid; gap: 6px; margin: 22px 0; padding: 16px; border-radius: 14px; background: #fff4f2; color: #9f3b2e; text-align: left; }
+.access-flow-steps { display: grid; gap: 0; margin: 30px 0; padding: 0; list-style: none; text-align: left; }
+.access-flow-steps li { display: flex; gap: 12px; align-items: center; padding: 13px 16px; border-left: 2px solid #dfe3ed; color: #8b93a3; }
+.access-flow-steps li.done { color: #2d786f; border-color: #4bc2b6; }
+.access-flow-steps li.current { color: #5d4fe4; border-color: #6d5dfc; background: #f6f5ff; }
+
+.onboarding-header,
+.platform-admin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px clamp(20px, 5vw, 72px);
+  border-bottom: 1px solid #e3e6ee;
+  background: white;
+}
+.onboarding-header p,
+.platform-admin-header p { margin: 4px 0 0; color: #727b8f; }
+.platform-admin-header > div:last-child { display: flex; align-items: center; gap: 12px; }
+.onboarding-form,
+.platform-admin-content { width: min(1180px, calc(100% - 36px)); margin: 0 auto; padding: 36px 0 64px; }
+.onboarding-form { display: grid; gap: 20px; }
+.onboarding-intro { display: flex; align-items: flex-start; gap: 18px; background: linear-gradient(135deg, #171f37, #252e53); color: white; }
+.onboarding-intro > span { display: grid; place-items: center; width: 50px; height: 50px; flex: 0 0 auto; border-radius: 16px; background: rgba(255,255,255,.12); color: #79ded5; }
+.onboarding-intro h1 { margin: 4px 0 8px; }
+.onboarding-intro p:last-child { color: #d3d7e5; }
+.form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.onboarding-submit { position: sticky; bottom: 16px; display: flex; justify-content: flex-end; padding: 14px; border: 1px solid #e2e5ed; border-radius: 16px; background: rgba(255,255,255,.94); box-shadow: 0 12px 40px rgba(30, 39, 63, .12); backdrop-filter: blur(10px); }
+.platform-admin-content { display: grid; gap: 22px; }
+.verification-chip { display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-top: 8px; padding: 4px 8px; border-radius: 999px; background: #fff4df; color: #986715; font-size: 12px; font-weight: 750; }
+.verification-chip.verified { background: #e8f8f4; color: #23766d; }
+.platform-admin-page .account-request-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+@media (max-width: 760px) {
+  .access-flow-card { padding: 28px 22px; }
+  .onboarding-header,
+  .platform-admin-header,
+  .platform-admin-header > div:last-child { align-items: flex-start; flex-direction: column; }
+  .form-grid.three,
+  .platform-admin-page .account-request-summary { grid-template-columns: 1fr; }
+  .onboarding-submit { position: static; }
+  .onboarding-submit .btn { width: 100%; }
+}
+
 /* CRM + LMS operational workspace */
 .ops-page { gap: 18px; }
 .ops-notice { display:flex; align-items:center; gap:9px; padding:12px 14px; border:1px solid #ccece5; border-radius:12px; background:#eefaf7; color:#357a6e; font-size:10px; font-weight:700; }
