@@ -18,6 +18,7 @@ export default function PlatformAdminPage() {
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [modal, setModal] = useState(null)
 
   const load = useCallback(async () => {
@@ -37,22 +38,34 @@ export default function PlatformAdminPage() {
   useEffect(() => { load() }, [load])
 
   const approve = async request => {
-    setBusyId(request.id); setError('')
-    const { error: rpcError } = await supabase.rpc('approve_account_request', { p_request_id: request.id })
-    if (rpcError) setError(rpcError.message)
-    else await load()
-    setBusyId('')
+    setBusyId(request.id); setError(''); setSuccess('')
+    try {
+      const { error: rpcError } = await supabase.rpc('approve_account_request', { p_request_id: request.id })
+      if (rpcError) setError(rpcError.message)
+      else {
+        await load()
+        setSuccess(`La demande de ${request.full_name} a été acceptée. Le client peut maintenant se connecter et configurer son organisation.`)
+      }
+    } catch (cause) {
+      setError(cause.message || 'Impossible de traiter cette demande.')
+    } finally {
+      setBusyId('')
+    }
   }
 
   const decide = async reason => {
     if (!modal?.request?.id) return
     const { request, action } = modal
-    setBusyId(request.id); setError('')
+    setBusyId(request.id); setError(''); setSuccess('')
     const result = action === 'reject'
       ? await supabase.rpc('reject_account_request', { p_request_id: request.id, p_reason: reason.trim() || null })
       : await supabase.rpc('set_account_suspension', { p_request_id: request.id, p_suspended: action === 'suspend', p_reason: reason.trim() || null })
     if (result.error) setError(result.error.message)
-    else { setModal(null); await load() }
+    else {
+      setModal(null)
+      await load()
+      setSuccess(action === 'reject' ? `La demande de ${request.full_name} a été refusée.` : action === 'suspend' ? `Le compte de ${request.full_name} a été suspendu.` : `Le compte de ${request.full_name} a été réactivé.`)
+    }
     setBusyId('')
   }
 
@@ -67,10 +80,11 @@ export default function PlatformAdminPage() {
     <main className="platform-admin-content">
       <div className="workspace-page-header"><div><span className="workspace-kicker">ACCÈS ET DÉCISIONS</span><h1>Demandes de comptes</h1><p>Vérifiez l’e-mail, acceptez ou refusez la demande, puis laissez le demandeur configurer sa propre organisation.</p></div><button className="btn btn-secondary" onClick={load} disabled={loading}><RefreshCw size={16} /> Actualiser</button></div>
       {error && <div className="auth-error" role="alert">{error}</div>}
+      {success && <div className="auth-success" role="status">{success}</div>}
       <div className="account-request-summary"><article><strong>{pending.length}</strong><span>en attente</span></article><article><strong>{approved.length}</strong><span>à configurer</span></article><article><strong>{active.length}</strong><span>actifs</span></article><article><strong>{suspended.length}</strong><span>suspendus</span></article></div>
 
       <section className="workspace-card account-requests-panel"><div className="card-title"><div><span>À TRAITER</span><h2>Nouvelles demandes</h2></div></div>
-        {loading ? <p>Chargement…</p> : pending.length ? <div className="account-request-list">{pending.map(request => <article key={request.id}><span className="center-monogram">{request.full_name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span><div><h3>{request.full_name}</h3><p>{request.organization_name}</p><small>{request.email}{request.phone ? ` · ${request.phone}` : ''} · {dateTime(request.created_at)}</small><span className={`verification-chip ${request.email_verified_at ? 'verified' : ''}`}>{request.email_verified_at ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}{request.email_verified_at ? 'E-mail vérifié' : 'E-mail non vérifié'}</span></div><div className="account-request-actions"><button className="btn btn-secondary btn-sm" disabled={Boolean(busyId)} onClick={() => setModal({ request, action: 'reject' })}><UserX size={15} /> Refuser</button><button className="btn btn-primary btn-sm" disabled={Boolean(busyId) || !request.email_verified_at} title={!request.email_verified_at ? 'L’adresse e-mail doit être vérifiée' : ''} onClick={() => approve(request)}><UserCheck size={15} /> {busyId === request.id ? 'Validation…' : 'Accepter'}</button></div></article>)}</div> : <p>Aucune demande en attente.</p>}
+        {loading ? <p>Chargement…</p> : pending.length ? <div className="account-request-list">{pending.map(request => <article key={request.id}><span className="center-monogram">{request.full_name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</span><div><h3>{request.full_name}</h3><p>{request.organization_name}</p><small>{request.email}{request.phone ? ` · ${request.phone}` : ''} · {dateTime(request.created_at)}</small><span className={`verification-chip ${request.email_verified_at ? 'verified' : ''}`}>{request.email_verified_at ? <CheckCircle2 size={13} /> : <Clock3 size={13} />}{request.email_verified_at ? 'E-mail vérifié' : 'Vérification e-mail à contrôler'}</span></div><div className="account-request-actions"><button className="btn btn-secondary btn-sm" disabled={Boolean(busyId)} onClick={() => setModal({ request, action: 'reject' })}><UserX size={15} /> Refuser</button><button className="btn btn-primary btn-sm" disabled={Boolean(busyId)} onClick={() => approve(request)}><UserCheck size={15} /> {busyId === request.id ? 'Validation…' : 'Accepter'}</button></div></article>)}</div> : <p>Aucune demande en attente.</p>}
       </section>
 
       <section className="workspace-card"><div className="card-title"><div><span>COMPTES</span><h2>Accès approuvés</h2></div></div><div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Compte</th><th>Organisation demandée</th><th>État</th><th>Décision</th><th>Action</th></tr></thead><tbody>

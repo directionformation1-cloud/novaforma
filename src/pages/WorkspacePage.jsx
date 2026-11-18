@@ -167,6 +167,7 @@ function AccountRequestsPage() {
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [rejecting, setRejecting] = useState(null)
   const [reason, setReason] = useState('')
 
@@ -187,9 +188,13 @@ function AccountRequestsPage() {
   const approve = async (request) => {
     setBusyId(request.id)
     setError('')
+    setSuccess('')
     const { error: approvalError } = await supabase.rpc('approve_account_request', { p_request_id: request.id })
     if (approvalError) setError(approvalError.message)
-    else await loadRequests()
+    else {
+      await loadRequests()
+      setSuccess(`La demande de ${request.full_name} a été acceptée. Le client peut maintenant se connecter.`)
+    }
     setBusyId('')
   }
 
@@ -218,6 +223,7 @@ function AccountRequestsPage() {
   return <div className="workspace-page">
     <PageHeader page="account-requests" action={<button className="btn btn-secondary" onClick={loadRequests} disabled={loading}><RefreshCw size={16} /> Actualiser</button>} />
     {error && <div className="auth-error">{error}</div>}
+    {success && <div className="auth-success" role="status">{success}</div>}
     <div className="account-request-summary"><article><strong>{pending.length}</strong><span>en attente</span></article><article><strong>{handled.filter((request) => request.status === 'approved').length}</strong><span>acceptées</span></article><article><strong>{handled.filter((request) => request.status === 'rejected').length}</strong><span>refusées</span></article></div>
     <section className="workspace-card account-requests-panel"><div className="card-title"><div><span>À TRAITER</span><h2>Nouvelles demandes</h2></div></div>
       {loading ? <p>Chargement des demandes…</p> : pending.length ? <div className="account-request-list">{pending.map((request) => <article key={request.id}><span className="center-monogram">{request.full_name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span><div><h3>{request.full_name}</h3><p>{request.organization_name}</p><small>{request.email}{request.phone ? ` · ${request.phone}` : ''} · demandée le {shortDate(request.created_at)}</small></div><div className="account-request-actions"><button className="btn btn-secondary btn-sm" disabled={Boolean(busyId)} onClick={() => { setRejecting(request); setReason('') }}><UserX size={15} /> Refuser</button><button className="btn btn-primary btn-sm" disabled={Boolean(busyId)} onClick={() => approve(request)}><UserCheck size={15} /> {busyId === request.id ? 'Validation…' : 'Accepter'}</button></div></article>)}</div> : <div className="mini-empty"><UserCheck size={20} /><span>Aucune demande en attente.</span></div>}
