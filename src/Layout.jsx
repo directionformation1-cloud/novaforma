@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp, useAuth } from './context'
 import { canAccessPage, ROLE_LABELS } from './permissions'
 import {
@@ -20,6 +20,7 @@ const NAV_GROUPS = [
     title: 'Commercial',
     items: [
       { id: 'pipeline', label: 'Pipeline admissions', icon: BriefcaseBusiness },
+      { id: 'catalog-requests', label: 'Demandes catalogue', icon: UserPlus },
       { id: 'admissions', label: 'Parcours stagiaires', icon: ClipboardCheck },
       { id: 'funding', label: 'Financements', icon: Euro },
       { id: 'students', label: 'Apprenants & prospects', icon: Users },
@@ -66,6 +67,7 @@ const NAV_GROUPS = [
       { id: 'account-requests', label: 'Demandes de comptes', icon: UserPlus, requiresPlatformAdmin: true },
       { id: 'documents', label: 'Documents', icon: Files },
       { id: 'messages', label: 'Brouillons de messages', icon: Files },
+      { id: 'team', label: 'Équipe & invitations', icon: Users },
       { id: 'audit', label: "Journal d’activité", icon: UserRoundCog },
       { id: 'settings', label: 'Paramètres', icon: Settings },
     ],
@@ -80,6 +82,18 @@ export function Layout({ children, page, onNavigate }) {
   const [search, setSearch] = useState('')
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [centerMenuOpen, setCenterMenuOpen] = useState(false)
+  const searchInputRef = useRef(null)
+
+  useEffect(() => {
+    const onKeyDown = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const navResults = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -158,7 +172,7 @@ export function Layout({ children, page, onNavigate }) {
         <header className="workspace-topbar">
           <button className="icon-button mobile-menu" onClick={() => setMobileOpen((value) => !value)} aria-label="Ouvrir le menu">{mobileOpen ? <X size={19} /> : <Menu size={19} />}</button>
           <div className="global-search-wrap">
-            <div className="global-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un module…" /><kbd>Ctrl K</kbd></div>
+            <div className="global-search"><Search size={17} /><input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un module…" /><kbd>Ctrl K</kbd></div>
             {navResults.length > 0 && <div className="search-results">{navResults.map((item) => <button key={item.id} onClick={() => navigate(item.id)}><item.icon size={16} />{item.label}</button>)}</div>}
           </div>
           <div className="topbar-actions">

@@ -1,12 +1,24 @@
 import { useState } from 'react'
 import { useAuth } from '../context'
 import { STEP_DEFINITIONS } from '../workflow'
+import { PublicCatalogSection } from './PublicCatalog'
 import {
-  ArrowRight, BriefcaseBusiness, Check, Eye, EyeOff, FileBadge, FolderCheck,
-  GraduationCap, Landmark, LockKeyhole, Mail, Menu, Phone, ShieldCheck, Sparkles, UserPlus, X,
+  ArrowRight, BookOpen, BriefcaseBusiness, CalendarDays, Check, ClipboardCheck, Euro, Eye, EyeOff,
+  FileBadge, FolderCheck, GraduationCap, Landmark, LockKeyhole, Mail, Menu, Phone, ShieldCheck,
+  Sparkles, UserPlus, Users, X,
 } from 'lucide-react'
 
 const STEP_ICONS = [BriefcaseBusiness, FileBadge, ShieldCheck, GraduationCap, FolderCheck, Landmark, Check]
+const IZILEARN_MODULES = [
+  { icon: BriefcaseBusiness, title: 'CRM & Pipeline', text: 'Prospects, opportunités Kanban, historique des échanges, dédoublonnage et demandes catalogue.' },
+  { icon: BookOpen, title: 'LMS & Quiz', text: 'Programmes, modules, séquences, lecteur apprenant, suivi de progression et QCM auto-corrigés.' },
+  { icon: Landmark, title: 'CPF / EDOF & OPCO', text: 'Dossiers de financement, checklists de pièces versionnées, import CSV EDOF et suivi des accords.' },
+  { icon: CalendarDays, title: 'Sessions & Planning', text: 'Génération des demi-journées ouvrées, gestion des salles, conflits bloqués en base et convocations.' },
+  { icon: ClipboardCheck, title: 'Émargement numérique', text: 'Présences par demi-journée, feuilles imprimables, scans signés verrouillés et certificats.' },
+  { icon: Euro, title: 'Facturation & FEC', text: 'Devis, factures, avoirs, numérotation séquentielle, règlements, balance âgée, BPF et export FEC.' },
+  { icon: ShieldCheck, title: 'Qualiopi 32 indicateurs', text: 'Grille RNQ complète, preuves liées, réclamations, enquêtes de satisfaction et pack d’audit.' },
+  { icon: Users, title: 'Portails dédiés', text: 'Espaces isolés pour apprenants, entreprises/tuteurs et financeurs en lecture seule.' },
+]
 
 export default function Login({ initialMode = null }) {
   const { login, signup, resetPassword } = useAuth()
@@ -69,8 +81,9 @@ export default function Login({ initialMode = null }) {
       <header className="marketing-header">
         <a className="marketing-logo" href="#top"><span><Sparkles size={19} /></span>NovaForma</a>
         <nav className={menuOpen ? 'is-open' : ''} aria-label="Navigation du site">
+          <a href="#modules" onClick={() => setMenuOpen(false)}>Modules</a>
+          <a href="#catalogue" onClick={() => setMenuOpen(false)}>Catalogue</a>
           <a href="#parcours" onClick={() => setMenuOpen(false)}>Les 7 étapes</a>
-          <a href="#pilotage" onClick={() => setMenuOpen(false)}>Pilotage</a>
           <a href="#securite" onClick={() => setMenuOpen(false)}>Accès sécurisé</a>
           <button className="btn btn-secondary btn-sm" onClick={openLogin}>Se connecter</button>
           <button className="btn btn-primary btn-sm" onClick={openSignup}>Demander un compte</button>
@@ -106,6 +119,13 @@ export default function Login({ initialMode = null }) {
         </section>
 
         <section className="trust-strip"><span>Un cockpit pour</span><b>Cabinets d’accompagnement</b><b>Directions de centres</b><b>Responsables qualité</b><b>Administrateurs CFA</b></section>
+
+        <section className="marketing-section" id="modules">
+          <div className="section-heading"><div><span className="section-number">00 — Tout-en-un CRM & LMS</span><h2>Toutes les fonctions pour piloter votre organisme de formation.</h2></div><p>De la prospection à la facturation FEC et l’audit Qualiopi, chaque module est interconnecté sans ressaisie — et l’accès se fait sur simple validation administrateur, sans paiement.</p></div>
+          <div className="journey-grid">{IZILEARN_MODULES.map((mod) => { const Icon = mod.icon; return <article className="journey-card" key={mod.title}><span><Icon size={20} /></span><h3>{mod.title}</h3><p>{mod.text}</p></article> })}</div>
+        </section>
+
+        <PublicCatalogSection />
 
         <section className="marketing-section" id="parcours">
           <div className="section-heading"><div><span className="section-number">01 — Parcours</span><h2>Sept étapes, un dossier toujours lisible.</h2></div><p>Chaque étape réunit sa checklist, les pièces attendues, les notes de suivi, le statut du dossier et le lien vers la ressource officielle.</p></div>

@@ -2,10 +2,14 @@ import { useMemo, useRef, useState } from 'react'
 import { useApp, useAuth } from '../context'
 import { supabase } from '../supabaseClient'
 import { csvCell } from '../business'
+import { AnalyticsDashboard } from './AnalyticsDashboard'
+import { CsvImportModal } from './CsvImportModal'
+import { DocumentPrintModal } from './DocumentTemplates'
+import { DuplicatesModal, InteractionsModal } from './CrmEnhancements'
 import {
   AlertTriangle, Archive, BookOpen, Building2, CalendarDays, Check, ChevronRight, CircleDollarSign,
-  ClipboardCheck, Download, Edit3, Euro, FileText, GraduationCap, Loader2, Plus, RefreshCw, Search,
-  Trash2, Upload, UserRoundCheck, Users, X,
+  ClipboardCheck, Copy, Download, Edit3, Euro, FileSpreadsheet, FileText, GraduationCap, Loader2,
+  MessageSquarePlus, Plus, Printer, RefreshCw, Search, Trash2, Upload, UserRoundCheck, Users, X,
 } from 'lucide-react'
 
 const money = (value) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(value || 0))
@@ -92,10 +96,10 @@ const ENTITY_CONFIGS = {
     columns: [['title', 'Opportunité'], ['company', 'Contact'], ['value', 'Valeur'], ['stage', 'Étape'], ['owner', 'Responsable'], ['next', 'Prochaine action']],
   },
   companies: {
-    title: 'Entreprises partenaires', subtitle: 'Gérez les employeurs, tuteurs, conventions et contacts.', singular: 'entreprise', icon: Building2,
-    defaults: { name: '', contact: '', email: '', phone: '', siret: '', tutor_name: '', tutor_email: '', status: 'Prospect' },
-    fields: [['name', 'Raison sociale', 'text'], ['contact', 'Contact principal', 'text'], ['email', 'E-mail', 'email'], ['phone', 'Téléphone', 'text'], ['siret', 'SIRET', 'text'], ['tutor_name', 'Tuteur entreprise', 'text'], ['tutor_email', 'E-mail du tuteur', 'email'], ['status', 'Statut', 'select', ['Prospect', 'Partenaire', 'Cliente', 'Archivée']]],
-    columns: [['name', 'Entreprise'], ['contact', 'Contact'], ['email', 'E-mail'], ['tutor_name', 'Tuteur'], ['status', 'Statut']],
+    title: 'Entreprises partenaires', subtitle: 'Gérez les employeurs, OPCO, IDCC, tuteurs, conventions et contacts.', singular: 'entreprise', icon: Building2,
+    defaults: { name: '', contact: '', email: '', phone: '', siret: '', opco_name: '', idcc_code: '', city: '', tutor_name: '', tutor_email: '', status: 'Prospect' },
+    fields: [['name', 'Raison sociale', 'text'], ['contact', 'Contact principal', 'text'], ['email', 'E-mail', 'email'], ['phone', 'Téléphone', 'text'], ['siret', 'SIRET', 'text'], ['opco_name', 'OPCO rattaché', 'text'], ['idcc_code', 'Code IDCC', 'text'], ['city', 'Ville', 'text'], ['tutor_name', 'Tuteur entreprise', 'text'], ['tutor_email', 'E-mail du tuteur', 'email'], ['status', 'Statut', 'select', ['Prospect', 'Partenaire', 'Cliente', 'Archivée']]],
+    columns: [['name', 'Entreprise'], ['opco_name', 'OPCO'], ['siret', 'SIRET'], ['tutor_name', 'Tuteur'], ['status', 'Statut']],
   },
   trainers: {
     title: 'Formateurs', subtitle: 'Gérez les intervenants, spécialités, tarifs et affectations.', singular: 'formateur', icon: UserRoundCheck,
@@ -104,9 +108,9 @@ const ENTITY_CONFIGS = {
     columns: [['name', 'Formateur'], ['email', 'Contact'], ['specialties', 'Spécialités'], ['hourly_rate', 'Tarif'], ['status', 'Statut']],
   },
   sessions: {
-    title: 'Sessions de formation', subtitle: 'Planifiez les dates, lieux, modalités et équipes pédagogiques.', singular: 'session', icon: CalendarDays,
-    defaults: { title: '', program_id: '', program: '', trainer_id: '', trainer: '', start: '', end: '', place: '', mode: 'Présentiel', total_hours: 0, status: 'Brouillon' },
-    fields: [['title', 'Nom de la session', 'text'], ['program_id', 'Programme', 'program'], ['trainer_id', 'Formateur', 'trainer'], ['start', 'Date de début', 'date'], ['end', 'Date de fin', 'date'], ['place', 'Lieu / lien', 'text'], ['mode', 'Modalité', 'select', ['Présentiel', 'Distanciel', 'Hybride']], ['total_hours', 'Nombre d’heures', 'number'], ['status', 'Statut', 'select', ['Brouillon', 'Planifiée', 'En cours', 'Terminée', 'Annulée']]],
+    title: 'Sessions de formation', subtitle: 'Planifiez les dates, capacités, lieux, modalités et documents officiels.', singular: 'session', icon: CalendarDays,
+    defaults: { title: '', program_id: '', program: '', trainer_id: '', trainer: '', start: '', end: '', place: '', mode: 'Présentiel', capacity: 12, total_hours: 0, convocation_note: '', status: 'Brouillon' },
+    fields: [['title', 'Nom de la session', 'text'], ['program_id', 'Programme', 'program'], ['trainer_id', 'Formateur', 'trainer'], ['start', 'Date de début', 'date'], ['end', 'Date de fin', 'date'], ['place', 'Lieu / lien', 'text'], ['mode', 'Modalité', 'select', ['Présentiel', 'Distanciel', 'Hybride']], ['capacity', 'Capacité max', 'number'], ['total_hours', 'Nombre d’heures', 'number'], ['status', 'Statut', 'select', ['Brouillon', 'Planifiée', 'En cours', 'Terminée', 'Annulée']], ['convocation_note', 'Consignes convocation', 'textarea']],
     columns: [['title', 'Session'], ['program', 'Programme'], ['trainer', 'Formateur'], ['start', 'Début'], ['end', 'Fin'], ['mode', 'Modalité'], ['status', 'Statut']],
   },
   invoices: {
@@ -128,11 +132,15 @@ function displayValue(key, value) {
 
 function EntityPage({ collection }) {
   const config = ENTITY_CONFIGS[collection]
-  const { [collection]: records, payments, programs, trainers, students, enrollments, addRecord, updateRecord, deleteRecord, logActivity } = useApp()
+  const { [collection]: records, payments, programs, trainers, students, enrollments, calendarEvents, organizationSettings, addRecord, updateRecord, deleteRecord, logActivity } = useApp()
   const [query, setQuery] = useState('')
   const [form, setForm] = useState(null)
   const [paymentForm, setPaymentForm] = useState(null)
   const [rosterSession, setRosterSession] = useState(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [dedupOpen, setDedupOpen] = useState(false)
+  const [interactionsTarget, setInteractionsTarget] = useState(null)
+  const [printDoc, setPrintDoc] = useState(null)
   const [saving, setSaving] = useState(false)
   const filtered = useMemo(() => records.filter((record) => JSON.stringify(record).toLowerCase().includes(query.toLowerCase())), [query, records])
   const exportCsv = () => {
@@ -140,6 +148,13 @@ function EntityPage({ collection }) {
     const csv = rows.map((row) => row.map(csvCell).join(';')).join('\r\n')
     const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a'); link.href = url; link.download = `${collection}.csv`; link.click(); URL.revokeObjectURL(url)
+  }
+  const openSessionPrint = (session, kind) => {
+    const sessionEnr = enrollments.filter(e => e.session_id === session.id && e.status !== 'Annulé')
+    const learners = sessionEnr.map(e => students.find(s => s.id === e.contact_id)).filter(Boolean)
+    const program = programs.find(p => p.id === session.program_id)
+    const slots = calendarEvents.filter(ev => ev.session_id === session.id && !ev.cancelled).sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)))
+    setPrintDoc({ kind, payload: { org: organizationSettings[0], session, program, learners, student: learners[0] || null, slots } })
   }
   const submit = async (event) => {
     event.preventDefault(); setSaving(true)
@@ -157,13 +172,39 @@ function EntityPage({ collection }) {
     const result = await deleteRecord(collection, record.id)
     if (!result.error) await logActivity(null, `Suppression : ${record.name || record.title || record.reference}`)
   }
+  const canImport = collection === 'students' || collection === 'companies'
   return <div className="workspace-page ops-page">
-    <PageHeader title={config.title} subtitle={config.subtitle} action={<button className="btn btn-primary" onClick={() => setForm({ ...config.defaults })}><Plus size={16} /> Ajouter</button>} />
+    <PageHeader title={config.title} subtitle={config.subtitle} action={<><>{canImport && <button className="btn btn-secondary btn-sm" onClick={() => setImportOpen(true)}><FileSpreadsheet size={15} /> Import CSV</button>}{canImport && <button className="btn btn-secondary btn-sm" onClick={() => setDedupOpen(true)}><Copy size={15} /> Doublons</button>}</><button className="btn btn-primary" onClick={() => setForm({ ...config.defaults })}><Plus size={16} /> Ajouter</button></>} />
     <DataNotice />
     <section className="workspace-card ops-table-card">
       <div className="ops-toolbar"><div className="global-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Rechercher dans ${config.title.toLowerCase()}…`} /></div><button className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={!filtered.length}><Download size={15} /> Export CSV</button></div>
-      {filtered.length ? <div className="workspace-table-wrap"><table className="workspace-table ops-table"><thead><tr>{config.columns.map(([, label]) => <th key={label}>{label}</th>)}<th>Actions</th></tr></thead><tbody>{filtered.map((record) => <tr key={record.id}>{config.columns.map(([key]) => <td key={key}>{displayValue(key, record[key])}</td>)}<td><div className="ops-row-actions"><button className="icon-button" onClick={() => setForm({ ...record, specialties: Array.isArray(record.specialties) ? record.specialties.join(', ') : record.specialties })} title="Modifier"><Edit3 size={15} /></button>{collection === 'students' && <button className="icon-button" onClick={() => updateRecord(collection, record.id, { archived_at: TODAY_ISO })} title="Archiver"><Archive size={15} /></button>}{collection === 'sessions' && <button className="icon-button" onClick={() => setRosterSession(record)} title="Gérer les inscriptions"><Users size={15} /></button>}{collection === 'invoices' && record.type === 'Facture' && <button className="icon-button" onClick={() => setPaymentForm({ invoice_id: record.id, invoice: record, amount: Math.max(0, Number(record.amount || 0) - payments.filter((item) => item.invoice_id === record.id).reduce((sum, item) => sum + Number(item.amount || 0), 0)), method: 'Virement', reference: '' })} title="Enregistrer un paiement"><CircleDollarSign size={15} /></button>}<button className="icon-button danger" onClick={() => remove(record)} title="Supprimer"><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div> : <EmptyState icon={config.icon} title={`Aucun ${config.singular}`} detail="Les enregistrements créés seront conservés dans Supabase." action={<button className="btn btn-primary btn-sm" onClick={() => setForm({ ...config.defaults })}><Plus size={15} /> Ajouter</button>} />}
+      {filtered.length ? <div className="workspace-table-wrap"><table className="workspace-table ops-table"><thead><tr>{config.columns.map(([, label]) => <th key={label}>{label}</th>)}<th>Actions</th></tr></thead><tbody>{filtered.map((record) => <tr key={record.id}>{config.columns.map(([key]) => <td key={key}>{displayValue(key, record[key])}</td>)}<td><div className="ops-row-actions"><button className="icon-button" onClick={() => setForm({ ...record, specialties: Array.isArray(record.specialties) ? record.specialties.join(', ') : record.specialties })} title="Modifier"><Edit3 size={15} /></button>{(collection === 'students' || collection === 'companies') && <button className="icon-button" onClick={() => setInteractionsTarget(record)} title="Historique des échanges"><MessageSquarePlus size={15} /></button>}{collection === 'students' && <button className="icon-button" onClick={() => updateRecord(collection, record.id, { archived_at: TODAY_ISO })} title="Archiver"><Archive size={15} /></button>}{collection === 'sessions' && <><button className="icon-button" onClick={() => setRosterSession(record)} title="Gérer les inscriptions"><Users size={15} /></button><button className="icon-button" onClick={() => openSessionPrint(record, 'attendance')} title="Feuille d’émargement PDF"><ClipboardCheck size={15} /></button><button className="icon-button" onClick={() => openSessionPrint(record, 'convocation')} title="Convocation PDF"><Printer size={15} /></button><button className="icon-button" onClick={() => openSessionPrint(record, 'convention')} title="Convention PDF"><FileText size={15} /></button></>}{collection === 'invoices' && record.type === 'Facture' && <button className="icon-button" onClick={() => setPaymentForm({ invoice_id: record.id, invoice: record, amount: Math.max(0, Number(record.amount || 0) - payments.filter((item) => item.invoice_id === record.id).reduce((sum, item) => sum + Number(item.amount || 0), 0)), method: 'Virement', reference: '' })} title="Enregistrer un paiement"><CircleDollarSign size={15} /></button>}<button className="icon-button danger" onClick={() => remove(record)} title="Supprimer"><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div> : <EmptyState icon={config.icon} title={`Aucun ${config.singular}`} detail="Les enregistrements créés seront conservés dans Supabase." action={<button className="btn btn-primary btn-sm" onClick={() => setForm({ ...config.defaults })}><Plus size={15} /> Ajouter</button>} />}
     </section>
+    {importOpen && <CsvImportModal
+      title={collection === 'students' ? 'Importer des apprenants (CSV)' : 'Importer des entreprises (CSV)'}
+      targetFields={collection === 'students'
+        ? [['name', 'Nom complet', ['nom', 'prenom', 'stagiaire']], ['email', 'E-mail', ['mail']], ['phone', 'Téléphone', ['tel']], ['company', 'Entreprise', ['societe']], ['program', 'Formation'], ['funding', 'Financement']]
+        : [['name', 'Raison sociale', ['entreprise', 'nom']], ['siret', 'SIRET'], ['opco_name', 'OPCO'], ['idcc_code', 'IDCC'], ['contact', 'Contact'], ['email', 'E-mail', ['mail']], ['phone', 'Téléphone', ['tel']], ['city', 'Ville']]}
+      requiredKeys={['name']}
+      dedupKey={collection === 'students' ? 'email' : 'siret'}
+      existingValues={records.map(r => collection === 'students' ? r.email : r.siret)}
+      onImport={row => addRecord(collection, { ...config.defaults, ...row })}
+      onClose={() => setImportOpen(false)}
+    />}
+    {dedupOpen && <DuplicatesModal
+      records={records}
+      keyName={collection === 'students' ? 'email' : 'siret'}
+      label={collection === 'students' ? 'e-mails' : 'SIRET'}
+      onDelete={id => deleteRecord(collection, id)}
+      onClose={() => setDedupOpen(false)}
+    />}
+    {interactionsTarget && <InteractionsModal
+      title={`Échanges · ${interactionsTarget.name}`}
+      contactId={collection === 'students' ? interactionsTarget.id : null}
+      companyId={collection === 'companies' ? interactionsTarget.id : null}
+      onClose={() => setInteractionsTarget(null)}
+    />}
+    {printDoc && <DocumentPrintModal kind={printDoc.kind} payload={printDoc.payload} onClose={() => setPrintDoc(null)} />}
     {form && <Modal title={form.id ? `Modifier ${config.singular}` : `Ajouter ${config.singular}`} subtitle="Les données sont enregistrées dans votre organisme Supabase." onClose={() => setForm(null)}><form className="workspace-form" onSubmit={submit}><div className="ops-form-grid">{config.fields.map(([key, label, type, options]) => <label className={`workspace-field ${type === 'textarea' ? 'wide' : ''}`} key={key}><span>{label}</span>{type === 'select' ? <select className="form-input" value={form[key] ?? ''} onChange={(event) => setForm({ ...form, [key]: event.target.value })}>{options.map((option) => <option key={option}>{option}</option>)}</select> : type === 'program' ? <select className="form-input" value={form[key] ?? ''} onChange={(event) => setForm({ ...form, [key]: event.target.value })} required><option value="">Sélectionner un programme</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.title}</option>)}</select> : type === 'trainer' ? <select className="form-input" value={form[key] ?? ''} onChange={(event) => setForm({ ...form, [key]: event.target.value })}><option value="">À affecter</option>{trainers.map((trainer) => <option key={trainer.id} value={trainer.id}>{trainer.name}</option>)}</select> : type === 'textarea' ? <textarea className="form-input" rows="4" value={form[key] ?? ''} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /> : <input className="form-input" type={type === 'tags' ? 'text' : type} min={type === 'number' ? 0 : undefined} value={form[key] ?? ''} onChange={(event) => setForm({ ...form, [key]: type === 'number' ? Number(event.target.value) : event.target.value })} required={['name', 'title', 'reference'].includes(key)} />}</label>)}</div><div className="form-actions"><button type="button" className="btn btn-secondary" onClick={() => setForm(null)}>Annuler</button><button className="btn btn-primary" disabled={saving}>{saving ? <Loader2 className="spin" size={16} /> : <Check size={16} />} Enregistrer</button></div></form></Modal>}
     {paymentForm && <Modal title="Enregistrer un règlement" subtitle={`${paymentForm.invoice.reference} · ${paymentForm.invoice.customer}`} onClose={() => setPaymentForm(null)}><form className="workspace-form" onSubmit={async (event) => { event.preventDefault(); setSaving(true); const result = await addRecord('payments', { invoice_id: paymentForm.invoice_id, amount: paymentForm.amount, method: paymentForm.method, reference: paymentForm.reference }); if (!result.error) { const alreadyPaid = payments.filter((item) => item.invoice_id === paymentForm.invoice_id).reduce((sum, item) => sum + Number(item.amount || 0), 0); if (alreadyPaid + Number(paymentForm.amount) >= Number(paymentForm.invoice.amount)) await updateRecord('invoices', paymentForm.invoice_id, { status: 'Payée' }); await logActivity(null, `Paiement enregistré : ${paymentForm.invoice.reference}`); setPaymentForm(null) } setSaving(false) }}><div className="ops-form-grid"><label className="workspace-field"><span>Montant</span><input className="form-input" type="number" min="0.01" step="0.01" value={paymentForm.amount} onChange={(e) => setPaymentForm({ ...paymentForm, amount: Number(e.target.value) })} required /></label><label className="workspace-field"><span>Moyen de paiement</span><select className="form-input" value={paymentForm.method} onChange={(e) => setPaymentForm({ ...paymentForm, method: e.target.value })}><option>Virement</option><option>Carte</option><option>Chèque</option><option>Espèces</option><option>Prélèvement</option></select></label><label className="workspace-field wide"><span>Référence du règlement</span><input className="form-input" value={paymentForm.reference} onChange={(e) => setPaymentForm({ ...paymentForm, reference: e.target.value })} /></label></div><div className="form-actions"><button type="button" className="btn btn-secondary" onClick={() => setPaymentForm(null)}>Annuler</button><button className="btn btn-primary" disabled={saving}><Check size={16} /> Enregistrer le paiement</button></div></form></Modal>}
     {rosterSession && <Modal title={`Inscriptions · ${rosterSession.title}`} subtitle={rosterSession.program_id ? 'Cliquez sur un apprenant pour l’inscrire ou le retirer.' : 'Affectez d’abord un programme à la session.'} onClose={() => setRosterSession(null)}><div className="ops-roster-list">{students.filter((student) => !student.archived_at).map((student) => { const enrollment = enrollments.find((item) => item.session_id === rosterSession.id && item.contact_id === student.id); return <button key={student.id} disabled={!rosterSession.program_id} onClick={async () => { if (enrollment) await deleteRecord('enrollments', enrollment.id); else await addRecord('enrollments', { contact_id: student.id, program_id: rosterSession.program_id, session_id: rosterSession.id, status: 'Inscrit', progress: 0 }) }}><span className={enrollment ? 'checked' : ''}>{enrollment && <Check size={13} />}</span><div><strong>{student.name}</strong><small>{student.email} · {student.enrollment_status}</small></div></button> })}</div>{!students.length && <EmptyState icon={Users} title="Aucun apprenant" detail="Créez d’abord les profils à inscrire dans cette session." />}</Modal>}
@@ -239,7 +280,7 @@ function AuditPage() {
 }
 
 export default function OperationsPage({ page, onNavigate }) {
-  if (page === 'dashboard') return <Dashboard onNavigate={onNavigate} />
+  if (page === 'dashboard') return <AnalyticsDashboard onNavigate={onNavigate} />
   if (page === 'pipeline') return <EntityPage collection="opportunities" />
   if (page === 'students') return <EntityPage collection="students" />
   if (page === 'companies') return <EntityPage collection="companies" />

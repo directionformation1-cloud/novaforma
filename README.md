@@ -35,6 +35,7 @@ Appliquer les migrations présentes dans `supabase/migrations` dans leur ordre c
 5. `20261116120000_account_approval_workflow.sql`
 6. `20261118120000_platform_onboarding_isolation.sql`
 7. `20261118150000_account_email_verification_backfill.sql`
+8. `20261222150000_izilearn_parity_suite.sql`
 
 La troisième migration ajoute les formateurs, modules, leçons, inscriptions, émargements, évaluations, progression, paiements, notifications et le bucket privé `training-documents`.
 

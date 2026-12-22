@@ -118,8 +118,9 @@ export function useAuth() {
 }
 
 const EMPTY_DATA = {
-  fundingCases: [], rooms: [], calendarEvents: [], certifications: [], qualityItems: [], qualityActions: [], satisfactionResponses: [],
+  fundingCases: [], fundingDocuments: [], rooms: [], calendarEvents: [], certifications: [], qualityItems: [], qualityActions: [], satisfactionResponses: [],
   communicationDrafts: [], admissionSteps: [], trainingCertificates: [], organizationSettings: [],
+  invitations: [], contactInteractions: [], opportunityEvents: [], catalogRequests: [], assessmentAttempts: [], progressRecords: [],
   students: [], companies: [], opportunities: [], programs: [], trainers: [], sessions: [], invoices: [], payments: [],
   modules: [], lessons: [], enrollments: [], attendance: [], assessments: [], submissions: [], documents: [], notifications: [],
   alerts: [], audit: [], centers: [], steps: [], complianceDocuments: [], complianceAudit: [],
@@ -131,9 +132,11 @@ const clean = (record, ignored = []) => Object.fromEntries(
 const identity = (row) => row
 
 const SOURCES = {
-  ...Object.fromEntries(Object.entries({ fundingCases: 'funding_cases', rooms: 'rooms', calendarEvents: 'calendar_events',
+  ...Object.fromEntries(Object.entries({ fundingCases: 'funding_cases', fundingDocuments: 'funding_documents', rooms: 'rooms', calendarEvents: 'calendar_events',
     certifications: 'certifications', qualityItems: 'quality_items', qualityActions: 'quality_actions', satisfactionResponses: 'satisfaction_responses',
     communicationDrafts: 'communication_drafts', admissionSteps: 'admission_steps', trainingCertificates: 'training_certificates', organizationSettings: 'organization_settings',
+    invitations: 'organization_invitations', contactInteractions: 'contact_interactions', opportunityEvents: 'opportunity_events',
+    catalogRequests: 'catalog_requests', assessmentAttempts: 'assessment_attempts', progressRecords: 'progress_records',
   }).map(([key, table]) => [key, { table, toDatabase: record => clean(record, ['id', 'created_at', 'updated_at', 'organization_id']), fromDatabase: identity }])),
   students: { table: 'contacts', toDatabase: (record) => clean(record, ['id', 'created_at', 'updated_at']), fromDatabase: identity },
   companies: { table: 'companies', toDatabase: (record) => clean(record, ['id', 'created_at', 'updated_at']), fromDatabase: identity },

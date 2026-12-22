@@ -33,3 +33,29 @@
   .nf-print-document { position: fixed; inset: 0; padding: 30px; }
   .nf-no-print { display: none; }
 }
+
+.doc-tpl { font-size: 13px; color: #172033; line-height: 1.6; }
+.doc-tpl-header { display: flex; justify-content: space-between; gap: 20px; border-bottom: 2px solid #182036; padding-bottom: 14px; margin-bottom: 18px; }
+.doc-tpl-header h2 { font-size: 20px; margin-bottom: 4px; }
+.doc-tpl-header p { margin: 2px 0; color: #445069; font-size: 12px; }
+.doc-tpl-meta { text-align: right; display: flex; flex-direction: column; gap: 3px; }
+.doc-tpl-meta span { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #6d5dfc; }
+.doc-tpl-meta strong { font-size: 18px; }
+.doc-tpl-recipient { background: #f5f6fb; border-radius: 8px; padding: 12px 16px; margin-bottom: 18px; }
+.doc-tpl-recipient small { display: block; font-size: 10px; font-weight: 800; color: #7a8499; letter-spacing: .08em; }
+.doc-tpl-table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+.doc-tpl-table th, .doc-tpl-table td { border: 1px solid #dfe3ed; padding: 8px 10px; text-align: left; }
+.doc-tpl-table th { background: #f0f2f8; font-size: 11px; text-transform: uppercase; }
+.doc-tpl-table.compact td { height: 42px; }
+.doc-tpl-sign-cell { min-width: 68px; }
+.doc-tpl-totals { width: 260px; margin-left: auto; display: grid; gap: 6px; margin-top: 12px; }
+.doc-tpl-totals > div { display: flex; justify-content: space-between; padding: 4px 0; }
+.doc-tpl-totals .grand { border-top: 2px solid #182036; padding-top: 8px; font-size: 16px; }
+.doc-tpl-block { margin: 14px 0; }
+.doc-tpl-block h3 { font-size: 14px; margin-bottom: 6px; color: #182036; }
+.doc-tpl-block ul { padding-left: 18px; margin: 8px 0; }
+.doc-tpl-highlight { font-size: 17px; padding: 10px 14px; background: #eeebff; border-left: 3px solid #6d5dfc; margin: 10px 0; }
+.doc-tpl-note { font-size: 12px; color: #59657d; margin-top: 10px; }
+.doc-tpl-footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid #dfe3ed; font-size: 11px; color: #59657d; }
+.doc-tpl-signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 32px; }
+.doc-tpl-signatures > div { border-top: 1px solid #c9cfdd; padding-top: 8px; min-height: 76px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }

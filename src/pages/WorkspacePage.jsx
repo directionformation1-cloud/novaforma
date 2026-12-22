@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { STEP_BY_KEY, STEP_DEFINITIONS } from '../workflow'
 import OperationsPage from './OperationsPage'
 import SuitePage, { SUITE_PAGES } from './SuitePage'
+import { CatalogRequestsPage, TeamPage } from './TeamAndInvitations'
 import { canAccessPage, ROLE_LABELS } from '../permissions'
 import {
   AlertTriangle, ArrowRight, Building2, CalendarClock, Check,
@@ -263,7 +264,9 @@ function SettingsPage() {
 export default function WorkspacePage({ page, onNavigate }) {
   const { user } = useAuth()
   if (!canAccessPage(user?.role, page)) return <div className="workspace-page"><div className="empty-state"><ShieldCheck size={28} /><h2>Fonction non autorisée</h2><p>Le rôle « {ROLE_LABELS[user?.role] || user?.role} » ne donne pas accès à ce module. Les contrôles côté base de données restent applicables même en accès direct.</p></div></div>
-  if (SUITE_PAGES.includes(page)) return <SuitePage key={page} page={page} />
+  if (page === 'team') return <TeamPage />
+  if (page === 'catalog-requests') return <CatalogRequestsPage />
+  if (SUITE_PAGES.includes(page)) return <SuitePage key={page} page={page} onNavigate={onNavigate} />
   const operationsPages = ['dashboard', 'alerts', 'pipeline', 'students', 'companies', 'trainers', 'programs', 'sessions', 'attendance', 'billing', 'documents', 'audit']
   if (operationsPages.includes(page)) return <OperationsPage page={page} onNavigate={onNavigate} />
   if (page === 'compliance-dashboard') return <DashboardPage onNavigate={onNavigate} />

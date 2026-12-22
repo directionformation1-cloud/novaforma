@@ -1,8 +1,12 @@
 import { useState } from 'react'
-import { Plus, Edit3, Download, X, CalendarDays, FileText } from 'lucide-react'
+import { Plus, Edit3, Download, X, CalendarDays, FileText, FileSpreadsheet, MessageSquarePlus, Printer, ShieldCheck, CheckSquare } from 'lucide-react'
 import { useApp, useAuth } from '../context'
 import { supabase } from '../supabaseClient'
-import { ADMISSION_STEPS, PIPELINE_STAGES, businessSlots, exportCsv, exportFile, invoiceTotals, localDay, money, programCompletion, safeHttpUrl } from '../business'
+import { ADMISSION_STEPS, PIPELINE_STAGES, QUALIOPI_INDICATORS, businessSlots, exportCsv, exportFile, invoiceTotals, localDay, money, programCompletion, safeHttpUrl } from '../business'
+import { AnalyticsDashboard } from './AnalyticsDashboard'
+import { CsvImportModal } from './CsvImportModal'
+import { DocumentPrintModal } from './DocumentTemplates'
+import { FundingChecklistModal, InteractionsModal } from './CrmEnhancements'
 import './SuitePage.css'
 
 const f = (key, label, type = 'text', options) => ({ key, label, type, options })
@@ -124,9 +128,10 @@ function Records({ collection, config = CONFIG[collection], records: supplied, e
 
 function Pipeline() {
   const [view, setView] = useState('kanban')
+  const [interactionsOpp, setInteractionsOpp] = useState(null)
   const { opportunities, updateRecord } = useApp()
   const active = opportunities.filter(row => row.stage !== 'Perdu' && row.stage !== 'Inscription')
-  return <><Header title="Pipeline commercial" subtitle={`${active.length} opportunités en cours · ${money(active.reduce((sum, row) => sum + Number(row.value || 0) * Number(row.probability || 0) / 100, 0))} pondérés`} /><div className="nf-tabs"><button onClick={() => setView('kanban')} className={view === 'kanban' ? 'active' : ''}>Kanban</button><button onClick={() => setView('list')} className={view === 'list' ? 'active' : ''}>Liste</button></div><Records collection="opportunities">{view === 'kanban' ? (rows, edit) => <div className="nf-kanban">{PIPELINE_STAGES.map(stage => <section key={stage}><h3>{stage}<Pill>{rows.filter(row => row.stage === stage).length}</Pill></h3>{rows.filter(row => row.stage === stage).map(row => <article key={row.id}><button className="text-button" onClick={() => edit(row)}>{row.title}</button><p>{row.company || 'Particulier'}</p><strong>{money(row.value)}</strong><small>{row.probability}% · {row.next || 'Aucune relance'}</small><select className="form-input" aria-label={`Déplacer ${row.title}`} value={row.stage} onChange={e => updateRecord('opportunities', row.id, { stage: e.target.value })}>{PIPELINE_STAGES.map(value => <option key={value}>{value}</option>)}</select></article>)}</section>)}</div> : null}</Records></>
+  return <><Header title="Pipeline commercial" subtitle={`${active.length} opportunités en cours · ${money(active.reduce((sum, row) => sum + Number(row.value || 0) * Number(row.probability || 0) / 100, 0))} pondérés`} /><div className="nf-tabs"><button onClick={() => setView('kanban')} className={view === 'kanban' ? 'active' : ''}>Kanban</button><button onClick={() => setView('list')} className={view === 'list' ? 'active' : ''}>Liste</button></div><Records collection="opportunities" extra={row => <button className="icon-button" title="Historique des échanges" onClick={() => setInteractionsOpp(row)}><MessageSquarePlus size={15} /></button>}>{view === 'kanban' ? (rows, edit) => <div className="nf-kanban">{PIPELINE_STAGES.map(stage => <section key={stage}><h3>{stage}<Pill>{rows.filter(row => row.stage === stage).length}</Pill></h3>{rows.filter(row => row.stage === stage).map(row => <article key={row.id}><button className="text-button" onClick={() => edit(row)}>{row.title}</button><p>{row.company || 'Particulier'}</p><strong>{money(row.value)}</strong><small>{row.probability}% · {row.next || 'Aucune relance'}</small><div className="nf-actions"><select className="form-input" style={{ flex: 1, minHeight: 34 }} aria-label={`Déplacer ${row.title}`} value={row.stage} onChange={e => updateRecord('opportunities', row.id, { stage: e.target.value })}>{PIPELINE_STAGES.map(value => <option key={value}>{value}</option>)}</select><button className="icon-button" title="Échanges" onClick={() => setInteractionsOpp(row)}><MessageSquarePlus size={14} /></button></div></article>)}</section>)}</div> : null}</Records>{interactionsOpp && <InteractionsModal title={`Échanges · ${interactionsOpp.title}`} opportunityId={interactionsOpp.id} onClose={() => setInteractionsOpp(null)} />}</>
 }
 
 function Admissions() {
@@ -180,39 +185,115 @@ function Agenda() {
 }
 
 function Quality() {
-  const { qualityItems } = useApp()
+  const { qualityItems, qualityActions, satisfactionResponses, documents, addRecord } = useApp()
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
   const applicable = qualityItems.filter(row => row.applicable)
   const validated = applicable.filter(row => row.status === 'Validé' && row.evidence_id)
-  return <><Header title="Préparation qualité" subtitle="Associez les exigences applicables à leurs preuves, responsables et échéances." /><div className="nf-summary"><strong>{validated.length} / {applicable.length}</strong><span>indicateurs applicables validés avec une preuve liée</span></div><p className="nf-help">Cette grille suit vos preuves. Renseignez les intitulés et l’applicabilité à partir de votre référentiel validé ; elle ne constitue pas une certification.</p><Records collection="qualityItems" /></>
+
+  const initQualiopi = async () => {
+    setBusy(true); setMessage('')
+    let created = 0
+    for (const [indicator, title] of QUALIOPI_INDICATORS) {
+      if (qualityItems.some(item => Number(item.indicator) === indicator)) continue
+      const result = await addRecord('qualityItems', { indicator, title, applicable: true, status: 'Non commencé' })
+      if (!result.error) created += 1
+    }
+    setMessage(`${created} indicateur(s) Qualiopi initialisé(s).`)
+    setBusy(false)
+  }
+
+  const exportAuditPack = () => {
+    const pack = {
+      exported_at: new Date().toISOString(),
+      summary: { total: qualityItems.length, applicable: applicable.length, validated_with_evidence: validated.length },
+      indicators: qualityItems.map(item => ({
+        ...item,
+        evidence_name: documents.find(d => d.id === item.evidence_id)?.name || null,
+      })),
+      actions: qualityActions,
+      satisfaction_count: satisfactionResponses.length,
+    }
+    exportFile('pack-audit-qualiopi.json', JSON.stringify(pack, null, 2))
+  }
+
+  return <><Header title="Préparation qualité (Qualiopi RNQ)" subtitle="Les 32 indicateurs du Référentiel National Qualité, preuves liées et export d’audit."><button className="btn btn-secondary btn-sm" onClick={exportAuditPack}><Download size={15} /> Pack d’audit</button><button className="btn btn-primary btn-sm" disabled={busy} onClick={initQualiopi}><ShieldCheck size={15} /> {busy ? 'Initialisation…' : 'Initialiser les 32 indicateurs'}</button></Header><Notice success={message} /><div className="nf-summary"><strong>{validated.length} / {applicable.length}</strong><span>indicateurs applicables validés avec une preuve liée</span></div><p className="nf-help">Cette grille suit vos preuves. L’initialisation pré-remplit les intitulés officiels des 7 critères ; vous restez responsable de l’applicabilité et des justificatifs présentés à l’auditeur.</p><Records collection="qualityItems" /></>
+}
+
+function FundingPage() {
+  const { fundingCases, addRecord } = useApp()
+  const [checklistCase, setChecklistCase] = useState(null)
+  const [importEdof, setImportEdof] = useState(false)
+  return <>
+    <Header title="Dossiers de financement (CPF, OPCO, France Travail)" subtitle="Suivi des prises en charge, pièces justificatives versionnées et import EDOF CSV.">
+      <button className="btn btn-secondary btn-sm" onClick={() => setImportEdof(true)}><FileSpreadsheet size={15} /> Import EDOF CSV</button>
+    </Header>
+    <Records collection="fundingCases" extra={row => <button className="text-button" onClick={() => setChecklistCase(row)}><CheckSquare size={14} /> Pièces</button>} />
+    {checklistCase && <FundingChecklistModal fundingCase={checklistCase} onClose={() => setChecklistCase(null)} />}
+    {importEdof && <CsvImportModal
+      title="Importer un export EDOF / CPF (CSV)"
+      targetFields={[
+        ['reference', 'Référence dossier', ['numero', 'ref', 'dossier']],
+        ['requested', 'Montant demandé', ['montant', 'prix', 'total']],
+        ['granted', 'Montant accordé', ['finance', 'cpf']],
+        ['status', 'Statut', ['etat']],
+        ['notes', 'Notes / stagiaire', ['stagiaire', 'nom', 'formation']],
+      ]}
+      requiredKeys={['reference']}
+      dedupKey="reference"
+      existingValues={fundingCases.map(fc => fc.reference)}
+      onImport={row => addRecord('fundingCases', {
+        reference: row.reference,
+        funder: 'CPF',
+        requested: Number(String(row.requested || 0).replace(',', '.')) || 0,
+        granted: Number(String(row.granted || 0).replace(',', '.')) || 0,
+        status: row.status || 'Déposé',
+        notes: row.notes || '',
+      })}
+      onClose={() => setImportEdof(false)}
+    />}
+  </>
 }
 
 function Certificates() {
   const { trainingCertificates, enrollments, students, programs, sessions, organizationSettings } = useApp()
   const [selected, setSelected] = useState(null)
   const enrollment = enrollments.find(e => e.id === selected?.enrollment_id)
-  return <><Header title="Certificats de réalisation" subtitle="Enregistrez les heures réellement réalisées puis imprimez le certificat." /><Records collection="trainingCertificates" records={trainingCertificates} extra={row => <button className="text-button" onClick={() => setSelected(row)}>Imprimer</button>} />{selected && <Dialog title="Certificat de réalisation" onClose={() => setSelected(null)}><div className="nf-print-document"><h1>Certificat de réalisation</h1><p>{organizationSettings[0]?.legal_name || 'Organisme de formation'}</p><p>Référence : {selected.reference}</p><p>Bénéficiaire : <strong>{labelOf(students.find(s => s.id === enrollment?.contact_id))}</strong></p><p>Formation : {labelOf(programs.find(p => p.id === enrollment?.program_id))}</p><p>Session : {labelOf(sessions.find(s => s.id === enrollment?.session_id))}</p><p>Durée effectivement réalisée : {selected.total_hours} heures.</p><p>Établi le {selected.issued_on}.</p><p>Nom, qualité et signature du responsable : ____________________</p></div><button className="btn btn-primary nf-no-print" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button></Dialog>}</>
+  return <><Header title="Certificats de réalisation" subtitle="Enregistrez les heures réellement réalisées puis imprimez le certificat officiel." /><Records collection="trainingCertificates" records={trainingCertificates} extra={row => <button className="text-button" onClick={() => setSelected(row)}><Printer size={14} /> PDF</button>} />{selected && <DocumentPrintModal kind="certificate" payload={{ org: organizationSettings[0], certificate: selected, enrollment, student: students.find(s => s.id === enrollment?.contact_id), program: programs.find(p => p.id === enrollment?.program_id), session: sessions.find(s => s.id === enrollment?.session_id) }} onClose={() => setSelected(null)} />}</>
 }
 
 function Settings() {
   const data = useApp(), { user } = useAuth()
   const [editing, setEditing] = useState(false)
   const row = data.organizationSettings[0]
-  const config = { title: 'Identité de l’organisme', defaults: { legal_name: user.organization }, fields: [f('legal_name', 'Raison sociale'), f('siret', 'SIRET'), f('nda', 'NDA'), f('uai', 'UAI'), f('address', 'Adresse', 'textarea'), f('email', 'E-mail', 'email'), f('phone', 'Téléphone'), f('quality_contact', 'Référent qualité'), f('disability_contact', 'Référent handicap'), f('invoice_prefix', 'Préfixe factures'), f('quote_prefix', 'Préfixe devis')] }
+  const config = {
+    title: 'Identité de l’organisme',
+    defaults: { legal_name: user.organization, invoice_prefix: 'FA', quote_prefix: 'DV', catalog_public: false, qualiopi_certified: false },
+    fields: [
+      f('legal_name', 'Raison sociale'), f('siret', 'SIRET'), f('nda', 'NDA'), f('uai', 'UAI'),
+      f('address', 'Adresse', 'textarea'), f('email', 'E-mail', 'email'), f('phone', 'Téléphone'),
+      f('website', 'Site web', 'url'), f('director_name', 'Dirigeant'), f('director_title', 'Qualité dirigeant'),
+      f('pedagogical_contact', 'Référent pédagogique'), f('quality_contact', 'Référent qualité'),
+      f('disability_contact', 'Référent handicap'), f('invoice_prefix', 'Préfixe factures'), f('quote_prefix', 'Préfixe devis'),
+      f('iban', 'IBAN'), f('bic', 'BIC'), f('payment_terms', 'Conditions de règlement', 'textarea'),
+      f('qualiopi_certified', 'Organisme certifié Qualiopi', 'checkbox'), f('qualiopi_certifier', 'Certificateur Qualiopi'), f('qualiopi_expiry', 'Échéance Qualiopi', 'date'),
+      f('catalog_public', 'Publier le catalogue sur la page d’accueil', 'checkbox'),
+    ],
+  }
+  const togglePublicCatalog = async nextVal => {
+    await supabase.from('organizations').update({ catalog_public: nextVal }).eq('id', user.organizationId)
+    if (row?.id) await data.updateRecord('organizationSettings', row.id, { catalog_public: nextVal })
+    else await data.addRecord('organizationSettings', { ...config.defaults, catalog_public: nextVal })
+  }
   const exportData = () => {
-    const collections = ['students', 'companies', 'opportunities', 'programs', 'modules', 'lessons', 'trainers', 'sessions', 'enrollments', 'attendance', 'assessments', 'submissions', 'invoices', 'payments', 'documents', 'fundingCases', 'calendarEvents', 'rooms', 'certifications', 'qualityItems', 'qualityActions', 'satisfactionResponses', 'communicationDrafts', 'trainingCertificates', 'admissionSteps', 'organizationSettings', 'audit']
+    const collections = ['students', 'companies', 'opportunities', 'programs', 'modules', 'lessons', 'trainers', 'sessions', 'enrollments', 'attendance', 'assessments', 'submissions', 'invoices', 'payments', 'documents', 'fundingCases', 'fundingDocuments', 'calendarEvents', 'rooms', 'certifications', 'qualityItems', 'qualityActions', 'satisfactionResponses', 'communicationDrafts', 'trainingCertificates', 'admissionSteps', 'contactInteractions', 'organizationSettings', 'audit']
     exportFile('novaforma-export.json', JSON.stringify({ exported_at: new Date().toISOString(), organization: user.organization, ...Object.fromEntries(collections.map(key => [key, data[key]])) }, null, 2))
   }
-  return <><Header title="Paramètres" subtitle="Identité persistante de l’organisme et réversibilité des données." /><section className="workspace-card"><div className="card-title"><h2>Identité de l’organisme</h2><button className="btn btn-primary" onClick={() => setEditing(true)}><Edit3 size={15} /> Modifier</button></div><dl className="nf-details">{config.fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{row?.[field.key] || 'Non renseigné'}</dd></div>)}</dl></section><section className="workspace-card"><h2>Export de l’organisme</h2><p>Export JSON des données chargées. Les fichiers binaires du stockage restent à télécharger séparément.</p><button className="btn btn-secondary" onClick={exportData}><Download size={16} /> Télécharger mes données</button></section><section className="workspace-card"><h2>Services externes</h2><p>Les e-mails, SMS, signatures électroniques, synchronisations d’agenda, recherche officielle RNCP et génération IA nécessitent leurs fournisseurs et une configuration serveur. Aucun envoi automatique n’est activé dans cette version.</p></section>{editing && <RecordForm collection="organizationSettings" config={config} initial={row || config.defaults} onClose={() => setEditing(false)} />}</>
+  return <><Header title="Paramètres" subtitle="Identité persistante, catalogue public, coordonnées bancaires et réversibilité." /><section className="workspace-card"><div className="card-title"><h2>Identité de l’organisme</h2><button className="btn btn-primary" onClick={() => setEditing(true)}><Edit3 size={15} /> Modifier</button></div><dl className="nf-details">{config.fields.map(field => <div key={field.key}><dt>{field.label}</dt><dd>{field.type === 'checkbox' ? (row?.[field.key] ? 'Oui' : 'Non') : (row?.[field.key] || 'Non renseigné')}</dd></div>)}</dl></section><section className="workspace-card"><h2>Catalogue en ligne public</h2><p>Lorsque activé, vos formations « Publiées » apparaissent dans le catalogue de la page d’accueil pour recevoir des demandes d’inscription (sans paiement).</p><label className="nf-check-row"><input type="checkbox" checked={Boolean(row?.catalog_public)} onChange={e => togglePublicCatalog(e.target.checked)} /><span>Rendre mon catalogue publié visible publiquement</span></label></section><section className="workspace-card"><h2>Export de l’organisme</h2><p>Export JSON complet de vos données métier.</p><button className="btn btn-secondary" onClick={exportData}><Download size={16} /> Télécharger mes données</button></section>{editing && <RecordForm collection="organizationSettings" config={config} initial={row || config.defaults} onClose={() => setEditing(false)} />}</>
 }
 
-function Reports() {
-  const { invoices, payments, opportunities, satisfactionResponses, enrollments, attendance } = useApp()
-  const [year, setYear] = useState(() => String(new Date().getFullYear()))
-  const billed = invoices.filter(i => i.issued_at?.startsWith(year)).reduce((s, i) => s + (i.type === 'Avoir' ? -1 : 1) * Number(i.amount), 0)
-  const received = payments.filter(p => p.paid_at?.startsWith(year)).reduce((s, p) => s + Number(p.amount), 0)
-  const average = satisfactionResponses.length ? (satisfactionResponses.reduce((s, r) => s + r.score, 0) / satisfactionResponses.length).toFixed(1) : '—'
-  const metrics = [['CA émis sur l’année', money(billed)], ['Encaissements sur l’année', money(received)], ['Opportunités (toutes périodes)', opportunities.length], ['Inscriptions (toutes périodes)', enrollments.length], ['Satisfaction (toutes périodes)', `${average} / 10`], ['Présences enregistrées (toutes périodes)', attendance.length]]
-  return <><Header title="Pilotage & exports" subtitle="Indicateurs calculés sur les données enregistrées dans Novaforma." /><label className="workspace-field">Année financière<input className="form-input" type="number" min="2000" max="2200" value={year} onChange={e => setYear(e.target.value)} /></label><div className="ops-metric-grid">{metrics.map(([label, value]) => <article className="metric-card" key={label}><strong>{value}</strong><p>{label}</p></article>)}</div><button className="btn btn-secondary" onClick={() => exportCsv(`pilotage-${year}.csv`, [['label', 'Indicateur'], ['value', 'Valeur']], metrics.map(([label, value]) => ({ label, value })))}><Download size={16} /> Exporter les indicateurs</button><p className="nf-help">Cet export est une aide au pilotage interne et ne remplace pas une déclaration BPF.</p></>
+function Reports({ onNavigate }) {
+  return <AnalyticsDashboard mode="reports" onNavigate={onNavigate} />
 }
 
 function Attendance() {
@@ -268,21 +349,22 @@ function Alerts() {
   return <><Header title="Centre d’alertes" subtitle="Échéances, factures en retard et renouvellement des certifications."><button className="btn btn-primary" disabled={busy} onClick={scan}>{busy ? 'Analyse…' : 'Analyser les échéances'}</button></Header><Notice error={error} success={success} /><label className="nf-check-row"><input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} />Afficher aussi les alertes traitées</label><section className="workspace-card">{alerts.filter(row => showAll || !row.resolved).map(alert => <div className="nf-check-row" key={alert.id}><span><strong>{alert.title}</strong><p>{alert.detail}</p><small>{alert.dueDate || alert.due_date || 'Sans échéance'} · {alert.module}</small></span>{alert.resolved ? <Pill>Traité</Pill> : <button className="btn btn-secondary btn-sm" onClick={async () => { const result = await resolveAlert(alert.id); if (result.error) setError(result.error.message) }}>Marquer traité</button>}</div>)}{!alerts.some(row => showAll || !row.resolved) && <p>Aucune alerte à traiter.</p>}</section><p className="nf-help">L’analyse se lance à la demande. Les envois d’e-mails/SMS et les analyses planifiées nécessitent un service serveur connecté.</p></>
 }
 
-export default function SuitePage({ page }) {
+export default function SuitePage({ page, onNavigate }) {
   let content
   if (page === 'pipeline') content = <Pipeline />
   else if (page === 'admissions') content = <Admissions />
+  else if (page === 'funding') content = <FundingPage />
   else if (page === 'programs') content = <Training />
   else if (page === 'agenda') content = <Agenda />
   else if (page === 'quality') content = <Quality />
   else if (page === 'certificates') content = <Certificates />
   else if (page === 'settings') content = <Settings />
-  else if (page === 'reports') content = <Reports />
+  else if (page === 'reports') content = <Reports onNavigate={onNavigate} />
   else if (page === 'billing') content = <Billing />
   else if (page === 'attendance') content = <Attendance />
   else if (page === 'alerts') content = <Alerts />
   else {
-    const collection = { funding: 'fundingCases', rooms: 'rooms', references: 'certifications', 'quality-actions': 'qualityActions', satisfaction: 'satisfactionResponses', messages: 'communicationDrafts', assessments: 'submissions' }[page]
+    const collection = { rooms: 'rooms', references: 'certifications', 'quality-actions': 'qualityActions', satisfaction: 'satisfactionResponses', messages: 'communicationDrafts', assessments: 'submissions' }[page]
     if (!collection) return null
     content = <><Header title={CONFIG[collection].title} subtitle={page === 'messages' ? 'Préparez et conservez vos messages. Leur envoi nécessite un service connecté.' : page === 'references' ? 'Registre interne des certifications et habilitations. Saisie depuis vos sources officielles.' : 'Gestion et suivi de votre organisme.'} /><Records collection={collection} /></>
   }
@@ -290,19 +372,24 @@ export default function SuitePage({ page }) {
 }
 
 function Billing() {
-  const { invoices, payments, addRecord, updateRecord, reloadData } = useApp()
-  const [form, setForm] = useState(null), [payment, setPayment] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const { user } = useAuth()
+  const { invoices, payments, organizationSettings, addRecord, updateRecord, reloadData } = useApp()
+  const [form, setForm] = useState(null), [payment, setPayment] = useState(null), [printInvoice, setPrintInvoice] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const balance = invoice => Math.max(0, Number(invoice.amount) - payments.filter(p => p.invoice_id === invoice.id).reduce((s, p) => s + Number(p.amount), 0))
+  const generateRef = async docType => {
+    const { data, error: rpcError } = await supabase.rpc('next_document_number', { p_organization_id: user.organizationId, p_doc_type: docType })
+    if (!rpcError && data) setForm(current => current ? { ...current, reference: data } : current)
+  }
   const save = async e => {
     e.preventDefault(); setBusy(true); setError('')
     try {
       const totals = invoiceTotals(form.lines, form.tax_rate)
-      const payload = { reference: form.reference, customer: form.customer, type: form.type, status: 'Brouillon', due: form.due, session_id: form.session_id || null, lines: form.lines, tax_rate: Number(form.tax_rate), amount: totals.total }
+      const payload = { reference: form.reference, customer: form.customer, type: form.type, status: 'Brouillon', due: form.due, session_id: form.session_id || null, lines: form.lines, tax_rate: Number(form.tax_rate), amount: totals.total, funder_type: form.funder_type || 'Direct', vat_exempt_reason: form.vat_exempt_reason || '' }
       const result = form.id ? await updateRecord('invoices', form.id, payload) : await addRecord('invoices', payload)
       if (result.error) throw result.error
       setForm(null)
     } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
   const act = async action => { setBusy(true); setError(''); try { const result = await action(); if (result.error) throw result.error; await reloadData() } catch (cause) { setError(cause.message) } finally { setBusy(false) } }
-  return <><Header title="Devis, factures & règlements" subtitle="Lignes détaillées, calcul TTC, émission contrôlée et suivi des soldes."><button className="btn btn-primary" onClick={() => { setError(''); setForm({ reference: '', customer: '', type: 'Devis', due: localDay(), session_id: '', tax_rate: 0, lines: [{ description: '', quantity: 1, unit_price: 0 }] }) }}><Plus size={16} /> Nouveau document</button></Header><Notice error={error} /><div className="nf-summary"><strong>{money(invoices.filter(i => i.type === 'Facture' && i.issued_at && i.status !== 'Annulée').reduce((sum, row) => sum + balance(row), 0))}</strong><span>reste à encaisser sur les factures émises</span></div><section className="workspace-card"><div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Référence</th><th>Client</th><th>Type</th><th>TTC</th><th>Solde</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{invoices.map(invoice => <tr key={invoice.id}><td>{invoice.reference}</td><td>{invoice.customer}</td><td>{invoice.type}</td><td>{money(invoice.amount)}</td><td>{money(balance(invoice))}</td><td><Pill>{invoice.status}</Pill></td><td><div className="nf-actions">{!invoice.issued_at && invoice.status === 'Brouillon' && <button className="icon-button" aria-label={`Modifier ${invoice.reference}`} onClick={() => setForm({ ...invoice, tax_rate: invoice.tax_rate || 0, lines: invoice.lines?.length ? invoice.lines : [{ description: invoice.reference, quantity: 1, unit_price: invoice.amount }] })}><Edit3 size={15} /></button>}{invoice.type === 'Devis' && <button disabled={busy} className="text-button" onClick={() => setForm({ ...withoutMeta(invoice), reference: '', type: 'Facture', status: 'Brouillon', lines: invoice.lines?.length ? invoice.lines : [{ description: invoice.reference, quantity: 1, unit_price: invoice.amount }] })}>Convertir en facture</button>}{invoice.type === 'Facture' && !invoice.issued_at && <button disabled={busy} className="text-button" onClick={() => act(() => updateRecord('invoices', invoice.id, { status: 'Émise' }))}>Émettre</button>}{invoice.type === 'Facture' && invoice.issued_at && balance(invoice) > 0 && <button className="text-button" onClick={() => { setError(''); setPayment({ invoice_id: invoice.id, amount: balance(invoice), method: 'Virement', reference: '' }) }}>Règlement</button>}<button className="icon-button" aria-label={`Exporter ${invoice.reference}`} onClick={() => exportFile(`${invoice.reference.replace(/[^a-zA-Z0-9_-]/g, '-')}.json`, JSON.stringify(invoice, null, 2))}><Download size={15} /></button></div></td></tr>)}</tbody></table></div>{!invoices.length && <p>Aucun document financier enregistré.</p>}</section><p className="nf-help">L’émission d’une facture exige les certificats et les preuves de présence signées. Une présence cochée dans Novaforma ne constitue pas une signature.</p>{form && <Dialog title="Document financier · brouillon" onClose={() => setForm(null)}><form className="workspace-form" onSubmit={save}><Fields fields={[f('reference', 'Référence unique'), f('customer', 'Client'), options('type', 'Type', ['Devis', 'Facture', 'Avoir']), relation('session_id', 'Session', 'sessions'), f('due', 'Échéance', 'date'), f('tax_rate', 'TVA (%)', 'number')]} form={form} onChange={(key, value) => setForm({ ...form, [key]: value })} /><div className="nf-invoice-lines">{form.lines.map((line, index) => <div key={index}><input required aria-label={`Désignation ${index + 1}`} className="form-input" placeholder="Désignation" value={line.description} onChange={e => setForm({ ...form, lines: form.lines.map((row, i) => i === index ? { ...row, description: e.target.value } : row) })} />{['quantity', 'unit_price'].map(key => <input key={key} required type="number" min={key === 'quantity' ? '0.01' : '0'} step="0.01" aria-label={`${key === 'quantity' ? 'Quantité' : 'Prix HT'} ${index + 1}`} className="form-input" value={line[key]} onChange={e => setForm({ ...form, lines: form.lines.map((row, i) => i === index ? { ...row, [key]: Number(e.target.value) } : row) })} />)}<button type="button" className="icon-button" aria-label={`Retirer la ligne ${index + 1}`} onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}><X size={14} /></button></div>)}</div><button type="button" className="btn btn-secondary" onClick={() => setForm({ ...form, lines: [...form.lines, { description: '', quantity: 1, unit_price: 0 }] })}>Ajouter une ligne</button>{error && <p role="alert" className="nf-error">{error}</p>}<button className="btn btn-primary" disabled={busy}>Enregistrer le brouillon</button></form></Dialog>}{payment && <Dialog title="Enregistrer un règlement reçu" onClose={() => setPayment(null)}><form className="workspace-form" onSubmit={e => { e.preventDefault(); act(async () => { const result = await supabase.rpc('record_invoice_payment', { p_invoice_id: payment.invoice_id, p_amount: payment.amount, p_method: payment.method, p_reference: payment.reference }); if (!result.error) setPayment(null); return result }) }}><Fields fields={[f('amount', 'Montant reçu (€)', 'number'), options('method', 'Mode', ['Virement', 'Chèque', 'Espèces', 'Carte']), f('reference', 'Référence du règlement')]} form={payment} onChange={(key, value) => setPayment({ ...payment, [key]: value })} />{error && <p role="alert">{error}</p>}<button disabled={busy} className="btn btn-primary">Enregistrer le règlement</button></form></Dialog>}<section className="workspace-card"><h2>Historique des règlements</h2>{payments.map(p => <div className="nf-check-row" key={p.id}><span>{invoices.find(i => i.id === p.invoice_id)?.reference} · {p.method}</span><strong>{money(p.amount)}</strong><small>{dateTimeLabel(p.paid_at)}</small></div>)}</section></>
+  return <><Header title="Devis, factures & avoirs" subtitle="Numérotation séquentielle, calcul TTC, impression PDF, émission contrôlée et suivi des soldes."><button className="btn btn-primary" onClick={() => { setError(''); setForm({ reference: '', customer: '', type: 'Devis', due: localDay(), session_id: '', funder_type: 'Direct', vat_exempt_reason: '', tax_rate: 0, lines: [{ description: '', quantity: 1, unit_price: 0 }] }) }}><Plus size={16} /> Nouveau document</button></Header><Notice error={error} /><div className="nf-summary"><strong>{money(invoices.filter(i => i.type === 'Facture' && i.issued_at && i.status !== 'Annulée').reduce((sum, row) => sum + balance(row), 0))}</strong><span>reste à encaisser sur les factures émises</span></div><section className="workspace-card"><div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Référence</th><th>Client</th><th>Type</th><th>TTC</th><th>Solde</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{invoices.map(invoice => <tr key={invoice.id}><td>{invoice.reference}</td><td>{invoice.customer}</td><td>{invoice.type}</td><td>{money(invoice.amount)}</td><td>{money(balance(invoice))}</td><td><Pill>{invoice.status}</Pill></td><td><div className="nf-actions">{!invoice.issued_at && invoice.status === 'Brouillon' && <button className="icon-button" aria-label={`Modifier ${invoice.reference}`} onClick={() => setForm({ ...invoice, tax_rate: invoice.tax_rate || 0, lines: invoice.lines?.length ? invoice.lines : [{ description: invoice.reference, quantity: 1, unit_price: invoice.amount }] })}><Edit3 size={15} /></button>}<button className="icon-button" title="Aperçu / PDF" onClick={() => setPrintInvoice(invoice)}><Printer size={15} /></button>{invoice.type === 'Devis' && <button disabled={busy} className="text-button" onClick={() => setForm({ ...withoutMeta(invoice), reference: '', type: 'Facture', status: 'Brouillon', lines: invoice.lines?.length ? invoice.lines : [{ description: invoice.reference, quantity: 1, unit_price: invoice.amount }] })}>Convertir en facture</button>}{invoice.type === 'Facture' && invoice.issued_at && <button disabled={busy} className="text-button" onClick={() => setForm({ ...withoutMeta(invoice), reference: '', type: 'Avoir', parent_invoice_id: invoice.id, status: 'Brouillon', lines: invoice.lines?.length ? invoice.lines : [{ description: `Avoir sur ${invoice.reference}`, quantity: 1, unit_price: invoice.amount }] })}>Avoir</button>}{invoice.type === 'Facture' && !invoice.issued_at && <button disabled={busy} className="text-button" onClick={() => act(() => updateRecord('invoices', invoice.id, { status: 'Émise' }))}>Émettre</button>}{invoice.type === 'Facture' && invoice.issued_at && balance(invoice) > 0 && <button className="text-button" onClick={() => { setError(''); setPayment({ invoice_id: invoice.id, amount: balance(invoice), method: 'Virement', reference: '' }) }}>Règlement</button>}<button className="icon-button" aria-label={`Exporter ${invoice.reference}`} onClick={() => exportFile(`${invoice.reference.replace(/[^a-zA-Z0-9_-]/g, '-')}.json`, JSON.stringify(invoice, null, 2))}><Download size={15} /></button></div></td></tr>)}</tbody></table></div>{!invoices.length && <p>Aucun document financier enregistré.</p>}</section><p className="nf-help">L’émission d’une facture exige les certificats et les preuves de présence signées. Une présence cochée dans Novaforma ne constitue pas une signature.</p>{printInvoice && <DocumentPrintModal kind="invoice" payload={{ org: organizationSettings[0], invoice: printInvoice }} onClose={() => setPrintInvoice(null)} />}{form && <Dialog title="Document financier · brouillon" onClose={() => setForm(null)}><form className="workspace-form" onSubmit={save}><div className="nf-actions"><button type="button" className="btn btn-secondary btn-sm" onClick={() => generateRef(form.type === 'Devis' ? 'DV' : form.type === 'Avoir' ? 'AV' : 'FA')}>Générer le numéro séquentiel</button></div><Fields fields={[f('reference', 'Référence unique'), f('customer', 'Client'), options('type', 'Type', ['Devis', 'Facture', 'Avoir']), options('funder_type', 'Financeur', ['Direct', 'CPF', 'OPCO', 'France Travail', 'Apprentissage', 'Fonds publics']), relation('session_id', 'Session', 'sessions'), f('due', 'Échéance', 'date'), f('tax_rate', 'TVA (%)', 'number'), f('vat_exempt_reason', 'Mention TVA / exonération')]} form={form} onChange={(key, value) => setForm({ ...form, [key]: value })} /><div className="nf-invoice-lines">{form.lines.map((line, index) => <div key={index}><input required aria-label={`Désignation ${index + 1}`} className="form-input" placeholder="Désignation" value={line.description} onChange={e => setForm({ ...form, lines: form.lines.map((row, i) => i === index ? { ...row, description: e.target.value } : row) })} />{['quantity', 'unit_price'].map(key => <input key={key} required type="number" min={key === 'quantity' ? '0.01' : '0'} step="0.01" aria-label={`${key === 'quantity' ? 'Quantité' : 'Prix HT'} ${index + 1}`} className="form-input" value={line[key]} onChange={e => setForm({ ...form, lines: form.lines.map((row, i) => i === index ? { ...row, [key]: Number(e.target.value) } : row) })} />)}<button type="button" className="icon-button" aria-label={`Retirer la ligne ${index + 1}`} onClick={() => setForm({ ...form, lines: form.lines.filter((_, i) => i !== index) })}><X size={14} /></button></div>)}</div><button type="button" className="btn btn-secondary" onClick={() => setForm({ ...form, lines: [...form.lines, { description: '', quantity: 1, unit_price: 0 }] })}>Ajouter une ligne</button>{error && <p role="alert" className="nf-error">{error}</p>}<button className="btn btn-primary" disabled={busy}>Enregistrer le brouillon</button></form></Dialog>}{payment && <Dialog title="Enregistrer un règlement reçu" onClose={() => setPayment(null)}><form className="workspace-form" onSubmit={e => { e.preventDefault(); act(async () => { const result = await supabase.rpc('record_invoice_payment', { p_invoice_id: payment.invoice_id, p_amount: payment.amount, p_method: payment.method, p_reference: payment.reference }); if (!result.error) setPayment(null); return result }) }}><Fields fields={[f('amount', 'Montant reçu (€)', 'number'), options('method', 'Mode', ['Virement', 'Chèque', 'Espèces', 'Carte']), f('reference', 'Référence du règlement')]} form={payment} onChange={(key, value) => setPayment({ ...payment, [key]: value })} />{error && <p role="alert">{error}</p>}<button disabled={busy} className="btn btn-primary">Enregistrer le règlement</button></form></Dialog>}<section className="workspace-card"><h2>Historique des règlements</h2>{payments.map(p => <div className="nf-check-row" key={p.id}><span>{invoices.find(i => i.id === p.invoice_id)?.reference} · {p.method}</span><strong>{money(p.amount)}</strong><small>{dateTimeLabel(p.paid_at)}</small></div>)}</section></>
 }
