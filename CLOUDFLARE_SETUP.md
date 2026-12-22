@@ -3,13 +3,24 @@
 Le site est publié sur https://novaforma-app.pages.dev.
 Projet Cloudflare Pages : `novaforma-app`.
 
-## Publier une mise à jour
+## Publication automatique
 
-1. Dans ce dossier, lancer `npm run build` avec les deux variables Supabase dans `.env.local`.
-2. Lancer `npx wrangler pages deploy dist --project-name novaforma-app --branch main`.
-3. Vérifier la page d’accueil et les routes `/admin` et `/accept-invitation`.
+La branche GitHub `main` est connectée à Cloudflare Builds. Chaque push exécute :
 
-Ce projet utilise le téléversement direct : les commits GitHub ne déclenchent pas de déploiement automatique.
+1. `npm run build`
+2. `npx wrangler pages deploy dist --project-name novaforma-app --branch main`
+
+Les variables de build `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` sont configurées dans Cloudflare. Les builds de prévisualisation sont désactivés pour éviter de créer des origines d’authentification non autorisées.
+
+En cas de besoin, la publication manuelle de secours reste :
+
+```powershell
+npm run build
+npx wrangler pages deploy dist --project-name novaforma-app --branch main
+```
+
+Après publication, vérifier la page d’accueil et les routes `/admin` et `/accept-invitation`.
+
 Ne jamais téléverser `.env.local`, le dossier source entier ou une clé Supabase service-role.
 
 ## Supabase Auth
