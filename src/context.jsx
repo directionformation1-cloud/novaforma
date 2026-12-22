@@ -22,7 +22,7 @@ export function AuthProvider({ children }) {
     const [{ data: profile }, { data: membership }, { data: request }] = await Promise.all([
       supabase.from('profiles').select('full_name, is_platform_admin').eq('id', authUser.id).maybeSingle(),
       supabase.from('organization_members').select('organization_id, role, organizations(name)').eq('user_id', authUser.id).limit(1).maybeSingle(),
-      supabase.from('account_requests').select('status, rejection_reason, suspension_reason, organization_id, onboarding_completed_at, email_verified_at').eq('id', authUser.id).maybeSingle(),
+      supabase.from('account_requests').select('status, rejection_reason, suspension_reason, organization_id, organization_name, phone, onboarding_completed_at, email_verified_at').eq('id', authUser.id).maybeSingle(),
     ])
     const name = profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Utilisateur'
     const role = membership?.role || 'unauthorized'
@@ -33,7 +33,9 @@ export function AuthProvider({ children }) {
       avatar: name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'FP',
       color: '#6d5dfc',
       organizationId: membership?.organization_id || null,
-      organization: membership?.organizations?.name || 'Mon organisme',
+      organization: membership?.organizations?.name || request?.organization_name || 'Mon organisme',
+      requestedOrganizationName: request?.organization_name || authUser.user_metadata?.organization_name || '',
+      phone: request?.phone || authUser.user_metadata?.phone || '',
       role,
       isPlatformAdmin: Boolean(profile?.is_platform_admin),
       accountStatus: request?.status || 'pending',

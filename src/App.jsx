@@ -39,8 +39,8 @@ function AppInner() {
   if (inviteToken) return <AcceptInvitationView token={inviteToken} onDone={clearInvite} />
   if (user.isPlatformAdmin) return <PlatformAdminPage />
   if (['pending', 'rejected', 'suspended'].includes(user.accountStatus)) return <AccessStatusPage />
-  if (user.accountStatus === 'approved' && !user.organizationId) return <OrganizationOnboarding />
-  if (user.accountStatus !== 'active' || !user.organizationId) return <AccessStatusPage />
+  if (user.accountStatus === 'approved' && !user.organizationId) return <OrganizationOnboarding onComplete={() => setPage('dashboard')} />
+  if (!['active', 'approved'].includes(user.accountStatus) || !user.organizationId) return <AccessStatusPage />
 
   if (user.role === 'learner') return <LearnerPortal />
   if (user.role === 'company') return <CompanyPortal />

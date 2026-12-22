@@ -60,7 +60,7 @@ export default function Login({ initialMode = null }) {
     setSuccess('')
     const result = await signup(form)
     if (result.success) {
-      setSuccess('Votre demande a bien été envoyée. Vérifiez maintenant votre adresse e-mail ; l’administrateur pourra ensuite examiner votre demande.')
+      setSuccess('Votre demande a bien été envoyée. Vérifiez votre adresse e-mail puis connectez-vous : dès que l’administrateur l’aura acceptée, vous pourrez finaliser la création de votre organisation et utiliser toutes les fonctions.')
       setForm((current) => ({ ...current, password: '' }))
     } else setError(result.error)
     setLoading(false)

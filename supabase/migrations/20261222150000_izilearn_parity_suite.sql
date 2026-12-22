@@ -851,3 +851,168 @@ $$;
 
 revoke all on function public.record_lesson_progress(uuid, uuid, integer) from public, anon;
 grant execute on function public.record_lesson_progress(uuid, uuid, integer) to authenticated;
+
+-- 11. Smooth account-approval -> onboarding -> full workspace access.
+-- Allows a platform administrator to approve a request even when email confirmation
+-- has not yet completed in Supabase Auth (while preserving the audit trail).
+-- Also ensures an already-linked organization activates immediately.
+create or replace function public.approve_account_request(p_request_id uuid)
+returns public.account_requests
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  request_row public.account_requests;
+  confirmed_at timestamptz;
+  existing_org uuid;
+  previous_status text;
+  next_status text;
+  reason_note text;
+begin
+  if not private.is_platform_admin() then
+    raise exception 'Seul un administrateur de plateforme peut approuver un compte.';
+  end if;
+
+  select * into request_row
+  from public.account_requests
+  where id = p_request_id
+  for update;
+
+  if not found then raise exception 'Demande de compte introuvable.'; end if;
+  if request_row.status not in ('pending', 'rejected') then
+    raise exception 'Cette demande a déjà été traitée.';
+  end if;
+  previous_status := request_row.status;
+
+  select email_confirmed_at into confirmed_at
+  from auth.users
+  where id = p_request_id;
+
+  select organization_id into existing_org
+  from public.organization_members
+  where user_id = p_request_id
+  limit 1;
+
+  next_status := case when existing_org is not null then 'active' else 'approved' end;
+  reason_note := case when confirmed_at is null then 'Approbation manuelle par administrateur (e-mail non confirmé).' else null end;
+
+  update public.account_requests
+  set status = next_status,
+      organization_id = coalesce(existing_org, organization_id),
+      onboarding_completed_at = case when existing_org is not null then coalesce(onboarding_completed_at, now()) else onboarding_completed_at end,
+      email_verified_at = coalesce(email_verified_at, confirmed_at),
+      reviewed_by = (select auth.uid()),
+      reviewed_at = now(),
+      rejection_reason = null,
+      suspension_reason = null,
+      updated_at = now()
+  where id = p_request_id
+  returning * into request_row;
+
+  insert into public.platform_audit_events
+    (request_id, actor_id, action, reason, previous_status, new_status)
+  values (p_request_id, (select auth.uid()), 'approved', reason_note, previous_status, next_status);
+
+  return request_row;
+end;
+$$;
+
+grant execute on function public.approve_account_request(uuid) to authenticated;
+
+-- Also save optional website and catalog_public during organization onboarding
+-- so the newly approved owner immediately has every feature configured.
+create or replace function public.complete_organization_onboarding(p_organization jsonb)
+returns public.organizations
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  requester uuid := (select auth.uid());
+  request_row public.account_requests;
+  organization_row public.organizations;
+  requested_name text;
+  requested_activity text;
+  requested_siret text;
+  requested_catalog_public boolean;
+begin
+  if requester is null then raise exception 'Authentification requise.'; end if;
+  select * into request_row from public.account_requests where id = requester for update;
+  if not found or request_row.status <> 'approved' then
+    raise exception 'Votre demande doit être approuvée avant la configuration.';
+  end if;
+  if exists (select 1 from public.organization_members where user_id = requester) then
+    raise exception 'Une adhésion à une organisation existe déjà pour ce compte.';
+  end if;
+
+  requested_name := coalesce(nullif(trim(p_organization ->> 'legal_name'), ''), nullif(trim(request_row.organization_name), ''));
+  requested_activity := nullif(trim(p_organization ->> 'activity_type'), '');
+  requested_siret := nullif(regexp_replace(coalesce(p_organization ->> 'siret', ''), '\s', '', 'g'), '');
+  requested_catalog_public := coalesce((p_organization ->> 'catalog_public')::boolean, false);
+  if requested_name is null then raise exception 'La raison sociale est obligatoire.'; end if;
+  if requested_activity not in ('organisme_formation', 'cfa', 'organisme_formation_cfa') then
+    raise exception 'Sélectionnez une activité prise en charge.';
+  end if;
+  if requested_siret is not null and requested_siret !~ '^[0-9]{14}$' then
+    raise exception 'Le SIRET doit contenir 14 chiffres.';
+  end if;
+
+  insert into public.organizations (
+    name, legal_name, activity_type, siret, nda, uai, address, email, phone,
+    legal_form, naf_code, director_name, director_title, pedagogical_contact,
+    quality_contact, disability_contact, billing_email, vat_status, vat_rate,
+    invoice_prefix, quote_prefix, website, catalog_public,
+    created_by, onboarding_status, configured_at
+  ) values (
+    coalesce(nullif(trim(p_organization ->> 'display_name'), ''), requested_name),
+    requested_name, requested_activity, requested_siret,
+    nullif(trim(p_organization ->> 'nda'), ''), nullif(trim(p_organization ->> 'uai'), ''),
+    nullif(trim(p_organization ->> 'address'), ''), nullif(trim(p_organization ->> 'email'), ''),
+    nullif(trim(p_organization ->> 'phone'), ''), nullif(trim(p_organization ->> 'legal_form'), ''),
+    nullif(trim(p_organization ->> 'naf_code'), ''), nullif(trim(p_organization ->> 'director_name'), ''),
+    nullif(trim(p_organization ->> 'director_title'), ''), nullif(trim(p_organization ->> 'pedagogical_contact'), ''),
+    nullif(trim(p_organization ->> 'quality_contact'), ''), nullif(trim(p_organization ->> 'disability_contact'), ''),
+    nullif(trim(p_organization ->> 'billing_email'), ''), nullif(trim(p_organization ->> 'vat_status'), ''),
+    nullif(p_organization ->> 'vat_rate', '')::numeric,
+    coalesce(nullif(upper(trim(p_organization ->> 'invoice_prefix')), ''), 'FA'),
+    coalesce(nullif(upper(trim(p_organization ->> 'quote_prefix')), ''), 'DV'),
+    nullif(trim(p_organization ->> 'website'), ''),
+    requested_catalog_public,
+    requester, 'active', now()
+  ) returning * into organization_row;
+
+  insert into public.organization_members (organization_id, user_id, role)
+  values (organization_row.id, requester, 'owner');
+
+  insert into public.organization_settings (
+    organization_id, legal_name, siret, nda, uai, address, email, phone,
+    quality_contact, disability_contact, invoice_prefix, quote_prefix,
+    activity_type, legal_form, naf_code, director_name, director_title,
+    pedagogical_contact, billing_email, vat_status, vat_rate,
+    website, catalog_public
+  ) values (
+    organization_row.id, requested_name, coalesce(requested_siret, ''),
+    coalesce(organization_row.nda, ''), coalesce(organization_row.uai, ''),
+    coalesce(organization_row.address, ''), coalesce(organization_row.email, ''),
+    coalesce(organization_row.phone, ''), coalesce(organization_row.quality_contact, ''),
+    coalesce(organization_row.disability_contact, ''), organization_row.invoice_prefix,
+    organization_row.quote_prefix, requested_activity, coalesce(organization_row.legal_form, ''),
+    coalesce(organization_row.naf_code, ''), coalesce(organization_row.director_name, ''),
+    coalesce(organization_row.director_title, ''), coalesce(organization_row.pedagogical_contact, ''),
+    coalesce(organization_row.billing_email, ''), organization_row.vat_status, organization_row.vat_rate,
+    coalesce(organization_row.website, ''), requested_catalog_public
+  );
+
+  update public.account_requests set
+    status = 'active', organization_id = organization_row.id,
+    onboarding_completed_at = now(), updated_at = now()
+  where id = requester;
+
+  insert into public.audit_entries (organization_id, action, actor, occurred_at)
+  values (organization_row.id, 'Configuration initiale de l’organisation terminée', request_row.full_name, now());
+  return organization_row;
+end;
+$$;
+
+grant execute on function public.complete_organization_onboarding(jsonb) to authenticated;
