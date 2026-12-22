@@ -1,18 +1,27 @@
-# Novaforma sur Cloudflare Pages
+# Novaforma sur Cloudflare
 
-Le site est publié sur https://novaforma-app.pages.dev.
-Projet Cloudflare Pages : `novaforma-app`.
+Le site de secours est publié sur https://novaforma-app.pages.dev.
+Le déploiement Git principal utilise le Worker `novaforma` avec Static Assets.
 
 ## Publication automatique
 
 La branche GitHub `main` est connectée à Cloudflare Builds. Chaque push exécute :
 
 1. `npm run build`
-2. `npx wrangler pages deploy dist --project-name novaforma-app --branch main`
+2. `npx wrangler deploy`
 
 Les variables de build `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` sont configurées dans Cloudflare. Les builds de prévisualisation sont désactivés pour éviter de créer des origines d’authentification non autorisées.
 
-En cas de besoin, la publication manuelle de secours reste :
+Le fichier `wrangler.jsonc` publie `dist` comme Static Assets et renvoie les routes inconnues vers `index.html` pour React Router.
+
+En cas de besoin, la publication manuelle principale est :
+
+```powershell
+npm run build
+npx wrangler deploy
+```
+
+La publication manuelle vers l'ancien projet Pages reste disponible comme secours :
 
 ```powershell
 npm run build
