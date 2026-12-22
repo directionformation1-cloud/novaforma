@@ -28,6 +28,13 @@ where id='10000000-0000-0000-0000-000000000001';
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.approve_account_request('10000000-0000-0000-0000-000000000002');
 select public.approve_account_request('10000000-0000-0000-0000-000000000004');
+select public.record_account_invitation('10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001',false);
+select public.record_account_invitation('10000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001',false);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select test.expect_error('select public.complete_organization_onboarding(''{"legal_name":"Too Early"}''::jsonb)','accepter votre invitation');
+select public.accept_account_invitation();
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+select public.accept_account_invitation();
 do $$ begin
   assert (select is_platform_admin from public.profiles where id='10000000-0000-0000-0000-000000000001'), 'First account was not bootstrapped as platform administrator';
   assert (select status='approved' from public.account_requests where id='10000000-0000-0000-0000-000000000002'), 'Account approval did not update the request';
@@ -35,12 +42,14 @@ do $$ begin
   assert (select count(*) from public.organization_members where user_id='10000000-0000-0000-0000-000000000002')=0, 'Approval provisioned an organization before onboarding';
 end $$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-select public.complete_organization_onboarding('{"legal_name":"Organization One","activity_type":"organisme_formation","siret":"12345678901234","vat_status":null}'::jsonb);
+select public.complete_organization_onboarding('{"legal_name":"Organization One","activity_type":"organisme_formation","siret":"12345678901234","address":"1 rue Test","postal_code":"75001","city":"Paris","director_name":"Owner One","phone":"0102030405","email":"contact@one.example","vat_status":null}'::jsonb);
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
-select public.complete_organization_onboarding('{"legal_name":"Organization Two","activity_type":"cfa"}'::jsonb);
+select public.complete_organization_onboarding('{"legal_name":"Organization Two","activity_type":"cfa","siret":"98765432109876","address":"2 rue Test","postal_code":"69001","city":"Lyon","director_name":"Owner Two","phone":"0102030406","email":"contact@two.example"}'::jsonb);
 select organization_id as org1 from public.organization_members where user_id='10000000-0000-0000-0000-000000000002' \gset
 select organization_id as org2 from public.organization_members where user_id='10000000-0000-0000-0000-000000000004' \gset
 select set_config('test.org1', :'org1', false),set_config('test.org2', :'org2', false);
+select test.expect_error('insert into public.organizations(name,legal_name,siret,created_by) values(''Duplicate One'',''Organization One'',''12345678901234'',''10000000-0000-0000-0000-000000000002'')','existe déjà');
+select test.expect_error('insert into public.account_requests(email,full_name,organization_name) values(''OWNER-ONE@example.invalid'',''Duplicate'',''Duplicate'')','duplicate key');
 insert into public.organization_members(organization_id,user_id,role) values(:'org1','10000000-0000-0000-0000-000000000003','learner');
 update public.account_requests set status='active', organization_id=:'org1', onboarding_completed_at=now()
 where id='10000000-0000-0000-0000-000000000003';

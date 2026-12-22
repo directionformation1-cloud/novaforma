@@ -239,7 +239,9 @@
 .platform-admin-content { display: grid; gap: 22px; }
 .verification-chip { display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-top: 8px; padding: 4px 8px; border-radius: 999px; background: #fff4df; color: #986715; font-size: 12px; font-weight: 750; }
 .verification-chip.verified { background: #e8f8f4; color: #23766d; }
-.platform-admin-page .account-request-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.platform-admin-page .account-request-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.invitation-error { display: flex; align-items: center; gap: 5px; max-width: 260px; margin-top: 6px; color: #b5473c; font-size: 11px; }
+.invitation-password-card .workspace-form { margin-top: 24px; text-align: left; }
 
 @media (max-width: 760px) {
   .access-flow-card { padding: 28px 22px; }

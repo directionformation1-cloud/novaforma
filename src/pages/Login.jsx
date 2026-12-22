@@ -60,8 +60,8 @@ export default function Login({ initialMode = null }) {
     setSuccess('')
     const result = await signup(form)
     if (result.success) {
-      setSuccess('Votre demande a bien été envoyée. Vérifiez votre adresse e-mail puis connectez-vous : dès que l’administrateur l’aura acceptée, vous pourrez finaliser la création de votre organisation et utiliser toutes les fonctions.')
-      setForm((current) => ({ ...current, password: '' }))
+      setSuccess('Votre demande a bien été envoyée. Après validation, vous recevrez un e-mail d’invitation sécurisé pour choisir votre mot de passe et configurer votre entreprise.')
+      setForm((current) => ({ ...current, email: '', fullName: '', organizationName: '', phone: '' }))
     } else setError(result.error)
     setLoading(false)
   }
@@ -161,11 +161,11 @@ export default function Login({ initialMode = null }) {
                 <label>Téléphone<div className="auth-input"><Phone size={16} /><input type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="06 00 00 00 00" /></div></label>
               </>}
               <label>Adresse e-mail<div className="auth-input"><Mail size={16} /><input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="admin@cabinet.fr" required /></div></label>
-                <label>Mot de passe<div className="auth-input"><LockKeyhole size={16} /><input type={showPassword ? 'text' : 'password'} minLength={10} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
+              {mode === 'login' && <label>Mot de passe<div className="auth-input"><LockKeyhole size={16} /><input type={showPassword ? 'text' : 'password'} minLength={10} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>}
               <button className="btn btn-primary auth-submit" disabled={loading}>{loading ? 'Traitement…' : mode === 'signup' ? 'Envoyer ma demande' : 'Ouvrir mon espace'} <ArrowRight size={16} /></button>
               {mode === 'signup' ? <button type="button" className="auth-switch" onClick={openLogin}>J’ai déjà un compte</button> : <><button type="button" className="auth-switch" onClick={submitReset} disabled={loading}>Mot de passe oublié ?</button><button type="button" className="auth-switch" onClick={openSignup}>Créer un compte</button></>}
             </form>
-            <div className="admin-login-notice"><ShieldCheck size={15} /><span>{mode === 'signup' ? 'Votre compte restera inactif jusqu’à la décision d’un administrateur.' : 'Connexion sécurisée et données isolées par organisme.'}</span></div>
+            <div className="admin-login-notice"><ShieldCheck size={15} /><span>{mode === 'signup' ? 'Aucun compte Auth n’est créé avant la validation d’un administrateur.' : 'Connexion sécurisée et données isolées par organisme.'}</span></div>
           </div>
         </div>
       )}

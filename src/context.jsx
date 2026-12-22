@@ -11,7 +11,8 @@ export function AuthProvider({ children }) {
   const [authLoading, setAuthLoading] = useState(true)
   const [recoveryMode, setRecoveryMode] = useState(() =>
     window.location.pathname === '/reset-password'
-    || new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery',
+    || (window.location.pathname !== '/accept-invitation'
+      && new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery'),
   )
 
   const hydrateUser = useCallback(async (authUser) => {
@@ -22,7 +23,7 @@ export function AuthProvider({ children }) {
     const [{ data: profile }, { data: membership }, { data: request }] = await Promise.all([
       supabase.from('profiles').select('full_name, is_platform_admin').eq('id', authUser.id).maybeSingle(),
       supabase.from('organization_members').select('organization_id, role, organizations(name)').eq('user_id', authUser.id).limit(1).maybeSingle(),
-      supabase.from('account_requests').select('status, rejection_reason, suspension_reason, organization_id, organization_name, phone, onboarding_completed_at, email_verified_at').eq('id', authUser.id).maybeSingle(),
+      supabase.from('account_requests').select('status, rejection_reason, suspension_reason, organization_id, organization_name, phone, onboarding_completed_at, email_verified_at, invitation_accepted_at, invitation_error').eq('auth_user_id', authUser.id).maybeSingle(),
     ])
     const name = profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Utilisateur'
     const role = membership?.role || 'unauthorized'
@@ -42,6 +43,8 @@ export function AuthProvider({ children }) {
       rejectionReason: request?.rejection_reason || '',
       suspensionReason: request?.suspension_reason || '',
       emailVerified: Boolean(authUser.email_confirmed_at || request?.email_verified_at),
+      invitationAccepted: Boolean(request?.invitation_accepted_at),
+      invitationError: request?.invitation_error || '',
       onboardingCompleted: Boolean(request?.onboarding_completed_at && membership?.organization_id),
     })
   }, [])
@@ -54,7 +57,7 @@ export function AuthProvider({ children }) {
       if (mounted) setAuthLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (_event === 'PASSWORD_RECOVERY') setRecoveryMode(true)
+      if (_event === 'PASSWORD_RECOVERY' && window.location.pathname !== '/accept-invitation') setRecoveryMode(true)
       setTimeout(async () => {
         if (!mounted) return
         await hydrateUser(session?.user || null)
@@ -74,21 +77,23 @@ export function AuthProvider({ children }) {
     return { success: true }
   }, [hydrateUser])
 
-  const signup = useCallback(async ({ email, password, fullName, organizationName, phone }) => {
-    const { error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/admin`,
-        data: {
-          full_name: fullName.trim(),
-          organization_name: organizationName.trim(),
-          phone: phone.trim(),
-        },
+  const signup = useCallback(async ({ email, fullName, organizationName, phone }) => {
+    const { error } = await supabase.functions.invoke('request-account', {
+      body: {
+        email: email.trim(),
+        fullName: fullName.trim(),
+        organizationName: organizationName.trim(),
+        phone: phone.trim(),
       },
     })
-    if (error) return { success: false, error: error.message }
-    await supabase.auth.signOut()
+    if (error) {
+      let message = error.message
+      try {
+        const payload = await error.context?.json()
+        if (payload?.error) message = payload.error
+      } catch { /* The function may be unreachable and have no JSON response. */ }
+      return { success: false, error: message }
+    }
     return { success: true }
   }, [])
 

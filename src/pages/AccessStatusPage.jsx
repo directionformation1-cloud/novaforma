@@ -7,7 +7,19 @@ const STATUS = {
     icon: Clock3,
     eyebrow: 'DEMANDE EN COURS',
     title: 'Votre demande est en attente',
-    body: 'Un administrateur de la plateforme va examiner votre demande. Dès qu’elle sera acceptée, cet écran passera automatiquement à la configuration de votre organisation et à l’accès complet à tous les modules.',
+    body: 'Un administrateur de la plateforme va examiner votre demande. Après validation, une invitation sécurisée sera envoyée par e-mail.',
+  },
+  invited: {
+    icon: MailCheck,
+    eyebrow: 'INVITATION ENVOYÉE',
+    title: 'Consultez votre messagerie',
+    body: 'Ouvrez le lien sécurisé reçu par e-mail pour choisir votre mot de passe. Si le lien a expiré, un administrateur peut renvoyer l’invitation.',
+  },
+  approved: {
+    icon: Clock3,
+    eyebrow: 'COMPTE APPROUVÉ',
+    title: 'Votre invitation est en préparation',
+    body: 'Votre demande a été approuvée, mais l’invitation doit encore être envoyée. Un administrateur peut relancer l’envoi.',
   },
   rejected: {
     icon: ShieldX,
@@ -27,7 +39,7 @@ export default function AccessStatusPage() {
   const { user, refreshUser, logout } = useAuth()
   const [checking, setChecking] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const isPending = user?.accountStatus === 'pending'
+  const isPending = ['pending', 'approved'].includes(user?.accountStatus)
   const definition = STATUS[user?.accountStatus] || STATUS.pending
   const Icon = definition.icon
   const reason = user?.accountStatus === 'rejected' ? user.rejectionReason : user?.suspensionReason
@@ -46,7 +58,7 @@ export default function AccessStatusPage() {
     setFeedback('')
     await refreshUser()
     setChecking(false)
-    setFeedback('Statut actualisé. Dès acceptation par l’administrateur, vous passerez automatiquement à l’étape suivante.')
+    setFeedback('Statut actualisé. Consultez également votre messagerie et vos courriers indésirables.')
   }
 
   return (
@@ -62,15 +74,19 @@ export default function AccessStatusPage() {
         <ol className="access-flow-steps">
           <li className={user?.emailVerified ? 'done' : 'current'}>
             <MailCheck size={17} />
-            <span>{user?.emailVerified ? 'Adresse e-mail vérifiée' : 'Demande enregistrée (e-mail en attente)'}</span>
+            <span>{user?.emailVerified ? 'Adresse e-mail vérifiée' : 'Demande enregistrée'}</span>
           </li>
-          <li className={isPending ? 'current' : 'done'}>
+          <li className={user?.accountStatus === 'pending' ? 'current' : 'done'}>
             <CheckCircle2 size={17} />
             <span>Décision de l’administrateur</span>
           </li>
+          <li className={user?.accountStatus === 'invited' ? 'current' : user?.invitationAccepted ? 'done' : ''}>
+            <CheckCircle2 size={17} />
+            <span>Invitation acceptée et mot de passe défini</span>
+          </li>
           <li>
             <CheckCircle2 size={17} />
-            <span>Finalisation du compte & accès complet</span>
+            <span>Entreprise configurée et accès au tableau de bord</span>
           </li>
         </ol>
         <div className="form-actions">

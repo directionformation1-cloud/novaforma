@@ -7,6 +7,7 @@ import ResetPassword from './pages/ResetPassword'
 import AccessStatusPage from './pages/AccessStatusPage'
 import OrganizationOnboarding from './pages/OrganizationOnboarding'
 import PlatformAdminPage from './pages/PlatformAdminPage'
+import AcceptAccountInvitation from './pages/AcceptAccountInvitation'
 import { CompanyPortal, FunderPortal, LearnerPortal } from './pages/Portals'
 import { AcceptInvitationView } from './pages/TeamAndInvitations'
 import { canAccessPage, firstPageForRole, ROLE_LABELS } from './permissions'
@@ -17,6 +18,7 @@ function AppInner() {
   const [page, setPage] = useState(() => localStorage.getItem('nf_page') || 'dashboard')
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.search).get('invite') || '')
   const isAdminRoute = window.location.pathname.startsWith('/admin')
+  const isAccountInvitationRoute = window.location.pathname === '/accept-invitation'
 
   useEffect(() => {
     localStorage.setItem('nf_page', page)
@@ -25,8 +27,8 @@ function AppInner() {
 
   useEffect(() => {
     if (authLoading) return
-    if (user && !isAdminRoute && !recoveryMode && !inviteToken) window.history.replaceState({}, '', '/admin')
-  }, [authLoading, inviteToken, isAdminRoute, recoveryMode, user])
+    if (user && !isAdminRoute && !isAccountInvitationRoute && !recoveryMode && !inviteToken) window.history.replaceState({}, '', '/admin')
+  }, [authLoading, inviteToken, isAccountInvitationRoute, isAdminRoute, recoveryMode, user])
 
   const clearInvite = () => {
     setInviteToken('')
@@ -34,13 +36,14 @@ function AppInner() {
   }
 
   if (authLoading) return <div className="app-loading">Chargement de votre espace…</div>
+  if (isAccountInvitationRoute) return <AcceptAccountInvitation />
   if (recoveryMode) return <ResetPassword />
   if (!user) return <Login initialMode={isAdminRoute || inviteToken ? 'login' : null} />
   if (inviteToken) return <AcceptInvitationView token={inviteToken} onDone={clearInvite} />
   if (user.isPlatformAdmin) return <PlatformAdminPage />
-  if (['pending', 'rejected', 'suspended'].includes(user.accountStatus)) return <AccessStatusPage />
-  if (user.accountStatus === 'approved' && !user.organizationId) return <OrganizationOnboarding onComplete={() => setPage('dashboard')} />
-  if (!['active', 'approved'].includes(user.accountStatus) || !user.organizationId) return <AccessStatusPage />
+  if (['pending', 'invited', 'rejected', 'suspended'].includes(user.accountStatus)) return <AccessStatusPage />
+  if (user.accountStatus === 'approved' && user.invitationAccepted && !user.organizationId) return <OrganizationOnboarding onComplete={() => setPage('dashboard')} />
+  if (user.accountStatus !== 'active' || !user.organizationId || !user.onboardingCompleted) return <AccessStatusPage />
 
   if (user.role === 'learner') return <LearnerPortal />
   if (user.role === 'company') return <CompanyPortal />

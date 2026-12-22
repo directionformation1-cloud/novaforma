@@ -1,0 +1,5 @@
+[functions.request-account]
+verify_jwt = false
+
+[functions.account-invitations]
+verify_jwt = false

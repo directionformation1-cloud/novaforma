@@ -5,7 +5,7 @@ import { useAuth } from '../context'
 
 const baseForm = {
   legal_name: '', display_name: '', activity_type: 'organisme_formation', siret: '', nda: '', uai: '',
-  address: '', email: '', phone: '', website: '', catalog_public: false, legal_form: '', naf_code: '', director_name: '',
+  address: '', postal_code: '', city: '', email: '', phone: '', website: '', catalog_public: false, legal_form: '', naf_code: '', director_name: '',
   director_title: '', pedagogical_contact: '', quality_contact: '', disability_contact: '',
   billing_email: '', vat_status: '', vat_rate: '', invoice_prefix: 'FA', quote_prefix: 'DV',
 }
@@ -62,7 +62,7 @@ export default function OrganizationOnboarding({ onComplete }) {
           <div>
             <p className="workspace-kicker">ÉTAPE FINALE · COMPTE APPROUVÉ</p>
             <h1>Finaliser la création de votre espace</h1>
-            <p>Seuls la <strong>raison sociale</strong> et le <strong>type d’activité</strong> sont requis pour démarrer immédiatement. Toutes les autres informations peuvent être complétées plus tard dans <strong>Paramètres</strong>. Une fois validé, vous accédez en tant que <strong>Propriétaire</strong> à l’ensemble des modules : CRM, LMS, financements CPF/OPCO, planning, émargement, facturation/FEC, Qualiopi et portails.</p>
+            <p>Renseignez l’identité et les coordonnées de votre entreprise. Après validation, votre compte devient <strong>Propriétaire</strong> de cet espace isolé et accède à l’ensemble des modules.</p>
           </div>
         </section>
 
@@ -71,7 +71,7 @@ export default function OrganizationOnboarding({ onComplete }) {
         <section className="workspace-card">
           <div className="card-title"><div><span>IDENTITÉ</span><h2>Informations légales et activité</h2></div><Building2 /></div>
           <div className="form-grid">
-            <Field label="Raison sociale" required><input className="form-input" required value={form.legal_name} onChange={e => update('legal_name', e.target.value)} /></Field>
+            <Field label="Nom de l’entreprise" required><input className="form-input" required value={form.legal_name} onChange={e => update('legal_name', e.target.value)} /></Field>
             <Field label="Nom affiché"><input className="form-input" placeholder="Identique à la raison sociale si vide" value={form.display_name} onChange={e => update('display_name', e.target.value)} /></Field>
           </div>
           <div className="form-grid">
@@ -85,17 +85,21 @@ export default function OrganizationOnboarding({ onComplete }) {
             <Field label="Forme juridique"><input className="form-input" placeholder="SAS, association, EI…" value={form.legal_form} onChange={e => update('legal_form', e.target.value)} /></Field>
           </div>
           <div className="form-grid three">
-            <Field label="SIRET"><input className="form-input" inputMode="numeric" pattern="[0-9 ]{14,}" placeholder="14 chiffres (optionnel)" value={form.siret} onChange={e => update('siret', e.target.value)} /></Field>
+            <Field label="SIRET" required><input className="form-input" required inputMode="numeric" pattern="[0-9 ]{14,}" placeholder="14 chiffres" value={form.siret} onChange={e => update('siret', e.target.value)} /></Field>
             <Field label="NDA"><input className="form-input" placeholder="Si attribué" value={form.nda} onChange={e => update('nda', e.target.value)} /></Field>
             <Field label="UAI"><input className="form-input" placeholder="Si pertinent" value={form.uai} onChange={e => update('uai', e.target.value)} /></Field>
           </div>
           <div className="form-grid">
             <Field label="Code NAF"><input className="form-input" value={form.naf_code} onChange={e => update('naf_code', e.target.value)} /></Field>
-            <Field label="Adresse"><input className="form-input" value={form.address} onChange={e => update('address', e.target.value)} /></Field>
+            <Field label="Adresse" required><input className="form-input" required value={form.address} onChange={e => update('address', e.target.value)} /></Field>
           </div>
           <div className="form-grid three">
-            <Field label="E-mail"><input className="form-input" type="email" value={form.email} onChange={e => update('email', e.target.value)} /></Field>
-            <Field label="Téléphone"><input className="form-input" value={form.phone} onChange={e => update('phone', e.target.value)} /></Field>
+            <Field label="Code postal" required><input className="form-input" required inputMode="numeric" pattern="[0-9]{5}" value={form.postal_code} onChange={e => update('postal_code', e.target.value)} /></Field>
+            <Field label="Ville" required><input className="form-input" required value={form.city} onChange={e => update('city', e.target.value)} /></Field>
+            <Field label="Téléphone" required><input className="form-input" type="tel" required value={form.phone} onChange={e => update('phone', e.target.value)} /></Field>
+          </div>
+          <div className="form-grid">
+            <Field label="E-mail professionnel" required><input className="form-input" required type="email" value={form.email} onChange={e => update('email', e.target.value)} /></Field>
             <Field label="Site web"><input className="form-input" type="url" placeholder="https://…" value={form.website} onChange={e => update('website', e.target.value)} /></Field>
           </div>
           <label className="nf-check-row" style={{ marginTop: 10 }}>
@@ -105,9 +109,9 @@ export default function OrganizationOnboarding({ onComplete }) {
         </section>
 
         <section className="workspace-card">
-          <div className="card-title"><div><span>RESPONSABILITÉS (OPTIONNEL)</span><h2>Direction et référents</h2></div></div>
+          <div className="card-title"><div><span>RESPONSABLE ET RÉFÉRENTS</span><h2>Direction et référents</h2></div></div>
           <div className="form-grid">
-            <Field label="Dirigeant"><input className="form-input" value={form.director_name} onChange={e => update('director_name', e.target.value)} /></Field>
+            <Field label="Nom du responsable" required><input className="form-input" required value={form.director_name} onChange={e => update('director_name', e.target.value)} /></Field>
             <Field label="Qualité du dirigeant"><input className="form-input" placeholder="Président, gérant…" value={form.director_title} onChange={e => update('director_title', e.target.value)} /></Field>
           </div>
           <div className="form-grid three">
