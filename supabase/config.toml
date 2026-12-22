@@ -1,3 +1,14 @@
+[auth]
+site_url = "https://novaforma-app.pages.dev"
+additional_redirect_urls = [
+  "https://novaforma-app.pages.dev/admin",
+  "https://novaforma-app.pages.dev/reset-password",
+  "https://novaforma-app.pages.dev/accept-invitation",
+  "http://localhost:5173/admin",
+  "http://localhost:5173/reset-password",
+  "http://localhost:5173/accept-invitation"
+]
+
 [functions.request-account]
 verify_jwt = false
 

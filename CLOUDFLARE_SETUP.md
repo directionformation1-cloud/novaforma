@@ -1,30 +1,30 @@
 # Novaforma sur Cloudflare Pages
 
-Le site a été publié par téléversement direct sur https://novaforma.pages.dev.
-Projet Cloudflare Pages : `novaforma`.
+Le site est publié sur https://novaforma-app.pages.dev.
+Projet Cloudflare Pages : `novaforma-app`.
 
 ## Publier une mise à jour
 
 1. Dans ce dossier, lancer `npm run build` avec les deux variables Supabase dans `.env.local`.
-2. Dans Cloudflare, ouvrir Workers & Pages > novaforma > Create deployment.
-3. Téléverser le contenu du dossier `dist` ou un ZIP contenant directement `index.html`, `assets` et `_redirects`.
-4. Sélectionner Production et vérifier le site après publication.
+2. Lancer `npx wrangler pages deploy dist --project-name novaforma-app --branch main`.
+3. Vérifier la page d’accueil et les routes `/admin` et `/accept-invitation`.
 
 Ce projet utilise le téléversement direct : les commits GitHub ne déclenchent pas de déploiement automatique.
 Ne jamais téléverser `.env.local`, le dossier source entier ou une clé Supabase service-role.
 
 ## Supabase Auth
 
-Site URL : `https://novaforma.pages.dev`
+Site URL : `https://novaforma-app.pages.dev`
 
 Redirections à autoriser :
-- `https://novaforma.pages.dev/admin`
-- `https://novaforma.pages.dev/reset-password`
+- `https://novaforma-app.pages.dev/admin`
+- `https://novaforma-app.pages.dev/reset-password`
+- `https://novaforma-app.pages.dev/accept-invitation`
 
-Garder les inscriptions activées : les demandes de comptes sont ensuite validées par l'administrateur de plateforme.
+Les inscriptions Auth publiques peuvent être désactivées : les demandes sont enregistrées sans compte Auth, puis les nouveaux clients sont invités après validation.
 Un service SMTP personnalisé reste nécessaire pour l'envoi fiable des confirmations et des liens de récupération.
 
 ## Validation
 
-La compilation et les six tests métier passent. La publication et le chargement de la page d'accueil ont été vérifiés.
+La compilation, les tests métier et les migrations RLS passent. La publication, la page d’accueil et les routes SPA critiques ont été vérifiées.
 Le cycle complet inscription, réception d'e-mail, validation, connexion, documents et isolation des organisations doit être testé avec des comptes dédiés avant une ouverture commerciale.

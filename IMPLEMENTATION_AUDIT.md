@@ -87,7 +87,7 @@ Les statuts ci-dessous signifient :
 1. Sauvegarder la base Supabase et vérifier la liste des comptes existants.
 2. Appliquer `20261118120000_platform_onboarding_isolation.sql` dans l’environnement Supabase de préproduction.
 3. Désigner manuellement les administrateurs de plateforme réels (aucun premier inscrit n’est promu automatiquement) et vérifier qu’ils ne disposent pas d’une adhésion client non souhaitée ; ne supprimer aucune adhésion sans validation.
-4. Configurer les URL Auth autorisées pour `https://novaforma.pages.dev/admin` et `/reset-password`.
+4. Configurer les URL Auth autorisées pour `https://novaforma-app.pages.dev/admin`, `/reset-password` et `/accept-invitation`.
 5. Exécuter les parcours avec de vrais comptes et deux organisations sur Supabase.
 6. Reconstruire et téléverser `dist` sur Cloudflare Pages, puis tester les actualisations directes.
 7. Ne commencer une purge de données de démonstration distantes qu’après un export et un inventaire ligne par ligne.
