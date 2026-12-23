@@ -1,7 +1,7 @@
 # Novaforma sur Cloudflare
 
-Le site de secours est publié sur https://novaforma-app.pages.dev.
-Le déploiement Git principal utilise le Worker `novaforma` avec Static Assets.
+Le site principal est publié sur https://novaforma.direction-formation1-072.workers.dev.
+Le déploiement Git utilise le Worker `novaforma` avec Static Assets. L'ancien site https://novaforma-app.pages.dev reste disponible comme secours.
 
 ## Publication automatique
 
@@ -34,12 +34,14 @@ Ne jamais téléverser `.env.local`, le dossier source entier ou une clé Supaba
 
 ## Supabase Auth
 
-Site URL : `https://novaforma-app.pages.dev`
+Site URL : `https://novaforma.direction-formation1-072.workers.dev`
 
 Redirections à autoriser :
-- `https://novaforma-app.pages.dev/admin`
-- `https://novaforma-app.pages.dev/reset-password`
-- `https://novaforma-app.pages.dev/accept-invitation`
+- `https://novaforma.direction-formation1-072.workers.dev/admin`
+- `https://novaforma.direction-formation1-072.workers.dev/reset-password`
+- `https://novaforma.direction-formation1-072.workers.dev/accept-invitation`
+
+Les trois routes équivalentes sous `https://novaforma-app.pages.dev` restent autorisées pour les anciens liens.
 
 Les inscriptions Auth publiques peuvent être désactivées : les demandes sont enregistrées sans compte Auth, puis les nouveaux clients sont invités après validation.
 Un service SMTP personnalisé reste nécessaire pour l'envoi fiable des confirmations et des liens de récupération.

@@ -1,6 +1,9 @@
 [auth]
-site_url = "https://novaforma-app.pages.dev"
+site_url = "https://novaforma.direction-formation1-072.workers.dev"
 additional_redirect_urls = [
+  "https://novaforma.direction-formation1-072.workers.dev/admin",
+  "https://novaforma.direction-formation1-072.workers.dev/reset-password",
+  "https://novaforma.direction-formation1-072.workers.dev/accept-invitation",
   "https://novaforma-app.pages.dev/admin",
   "https://novaforma-app.pages.dev/reset-password",
   "https://novaforma-app.pages.dev/accept-invitation",
